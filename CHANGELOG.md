@@ -7,7 +7,7 @@ All notable changes to MARS are listed here. Versions follow
 
 ## Unreleased
 
-## 1.0.0 — 2026-11-26
+## 1.0.0 — 2026-11-30
 
 The first stable release: every feature of the withdrawn 1.0.0 (see its entry below), with the changes and fixes from 0.1.0 to 0.1.4.
 

@@ -6,7 +6,7 @@ A lightweight, self-hosted comic/manga server (Komga-class features, no Java).
 Backend: Go + SQLite (`server/`, contract in `api/openapi.yaml`). Frontend: React 19 + Vite +
 Tailwind v4 + shadcn with the Fluid Functionalism registry (`web/`).
 
-Current phase: **v1.0.0** (2026-11-26; previews v0.1.0–v0.1.4 from 2026-11-14 to 2026-11-23, after the first 1.0.0 was withdrawn on 2026-11-14 for large-library OOM and SQLITE_BUSY).
+Current phase: **v1.0.0** (2026-11-30; previews v0.1.0–v0.1.4 from 2026-11-14 to 2026-11-23, after the first 1.0.0 was withdrawn on 2026-11-14 for large-library OOM and SQLITE_BUSY).
 Distribution: `Dockerfile` (distroless/static), CI builds and smoke-tests the
 image, `release.yml` publishes amd64/arm64 images to GHCR on a `v*` tag; the
 site in `site/` deploys to GitHub Pages (`pages.yml`). Next: the phases in
