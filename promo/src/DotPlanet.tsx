@@ -110,7 +110,8 @@ function getPoints(count: number): PlanetPoint[] {
     }
 
     const ang = rnd(i + 11) * Math.PI * 2;
-    const dist = 0.65 + rnd(i + 17) * 1.65;
+    // Constrain scatter radius so (1 + dist) * 0.345 <= 0.49, preventing canvas-edge clipping.
+    const dist = 0.14 + rnd(i + 17) * 0.28;
     pts.push({
       x,
       y,
@@ -289,6 +290,8 @@ export const DotPlanet: FC<DotPlanetProps> = ({
   return (
     <canvas
       ref={ref}
+      width={Math.round(size * 2)}
+      height={Math.round(size * 2)}
       style={{
         width: size,
         height: size,

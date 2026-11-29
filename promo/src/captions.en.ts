@@ -4,10 +4,10 @@ import type { Captions } from "./captions";
 export const en: Captions = {
   overtureSub: "A self-hosted reading server for manga and comics",
   folders: "Point MARS at your folders and it scans every volume",
-  series: "Grouped into series and volumes, with editable locked metadata",
+  series: "Grouped into series and volumes, with lockable metadata",
   reader: "Read right in your browser with no extra app",
   direction: "Switch between right-to-left, two-page spreads and Webtoon scroll",
-  resume: "Pick up on any device, built for tens of thousands of books",
+  resume: "Pick up on any device. Built for tens of thousands of books.",
   apps: "Read via PWA, Mihon and OPDS 1.2 apps",
   docker: "Start your server with a single Docker command",
   kickers: {
@@ -16,7 +16,7 @@ export const en: Captions = {
     reader: "WEB READER",
     direction: "READING MODES",
     resume: "SYNC & SCALE",
-    apps: "OPEN ECOSYSTEM",
+    apps: "APPS & CLIENTS",
     docker: "SELF-HOSTED",
   },
   ui: {
@@ -28,7 +28,7 @@ export const en: Captions = {
     metadataSeriesLabel: "Series",
     metadataSeries: "Kotonoha Library",
     metadataLocked: "Fields locked",
-    metadataUnlocked: "Auto-sync",
+    metadataUnlocked: "Updated on scan",
     readingDirection: "Reading mode",
     modes: ["Right to left", "Spread", "Vertical", "Webtoon"],
     syncedLabel: "Synced across devices",

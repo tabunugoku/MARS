@@ -3,7 +3,7 @@ import type { Captions } from "./captions";
 
 export const ja: Captions = {
   overtureSub: "手元のマンガ・コミックをブラウザで読める、セルフホスト型の読書サーバー",
-  folders: "置いたフォルダを MARS が自動で読み込みます",
+  folders: "マンガのフォルダを指定すると、MARS が自動で読み込みます",
   series: "シリーズと巻にまとまり、メタデータも編集できます",
   reader: "専用アプリなしでブラウザからそのまま読めます",
   direction: "右開き・見開き・縦スクロールを切り替えられます",
@@ -16,7 +16,7 @@ export const ja: Captions = {
     reader: "WEB READER",
     direction: "READING MODES",
     resume: "SYNC & SCALE",
-    apps: "OPEN ECOSYSTEM",
+    apps: "APPS & CLIENTS",
     docker: "SELF-HOSTED",
   },
   ui: {
@@ -28,7 +28,7 @@ export const ja: Captions = {
     metadataSeriesLabel: "シリーズ",
     metadataSeries: "ことのは図書館",
     metadataLocked: "編集ロック中",
-    metadataUnlocked: "自動更新",
+    metadataUnlocked: "スキャンで自動反映",
     readingDirection: "読み方向と表示",
     modes: ["右→左", "見開き", "縦", "縦スクロール"],
     syncedLabel: "別端末と同期",

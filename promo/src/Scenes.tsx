@@ -192,12 +192,12 @@ export const FoldersScene: FC<SceneProps> = ({ t, lang, dur }) => {
   const satIn = sp(f, "solid", 2);
   const winTilt = clamp(spVel(f, "window", 10) * 18, -1.5, 1.5);
 
-  const rows: { kind: "dir" | "file" | "xml"; name: string; open?: boolean; idx?: number }[] = [
+  const rows: { kind: "dir" | "file" | "cover"; name: string; open?: boolean; idx?: number; badge?: string }[] = [
     { kind: "dir", name: MOCK_SERIES[0][lang], open: true, idx: 0 },
-    { kind: "file", name: "vol01.cbz" },
+    { kind: "file", name: "vol01.cbz", badge: "ComicInfo.xml" },
     { kind: "file", name: "vol02.cbz" },
     { kind: "file", name: "vol03.cbz" },
-    { kind: "xml", name: "ComicInfo.xml" },
+    { kind: "cover", name: "cover.jpg" },
     ...MOCK_SERIES.slice(1).map((s, i) => ({ kind: "dir" as const, name: s[lang], idx: i + 1 })),
   ];
 
@@ -309,7 +309,7 @@ export const FoldersScene: FC<SceneProps> = ({ t, lang, dur }) => {
                     <Icon d={ICONS.folder} size={22} color={scanned > 0.5 ? C.brandBright : C.fgSoft} />
                   </>
                 ) : (
-                  <Icon d={r.kind === "xml" ? ICONS.fileText : ICONS.file} size={20} color={r.kind === "xml" ? C.here : C.muted} />
+                  <Icon d={r.kind === "cover" ? ICONS.fileText : ICONS.file} size={20} color={r.kind === "cover" ? C.here : C.muted} />
                 )}
                 <span
                   lang={lang}
@@ -317,11 +317,27 @@ export const FoldersScene: FC<SceneProps> = ({ t, lang, dur }) => {
                     fontFamily: r.kind === "dir" ? SANS(lang) : MONO,
                     fontSize: r.kind === "dir" ? 23 : 19,
                     fontWeight: r.kind === "dir" ? 500 : 400,
-                    color: r.kind === "dir" ? C.fg : r.kind === "xml" ? C.hereBright : C.muted,
+                    color: r.kind === "dir" ? C.fg : r.kind === "cover" ? C.hereBright : C.muted,
                   }}
                 >
                   {r.name}
                 </span>
+                {r.badge && (
+                  <span
+                    style={{
+                      marginLeft: "auto",
+                      padding: "2px 8px",
+                      borderRadius: 6,
+                      background: "rgba(77, 163, 255, 0.14)",
+                      border: "1px solid rgba(77, 163, 255, 0.34)",
+                      fontFamily: MONO,
+                      fontSize: 13,
+                      color: C.hereBright,
+                    }}
+                  >
+                    {r.badge}
+                  </span>
+                )}
                 {r.idx !== undefined && (
                   <div
                     style={{
@@ -597,16 +613,27 @@ export const ReaderScene: FC<SceneProps> = ({ t, lang, dur }) => {
       >
         <Shot src={f >= TURN ? `${lang}-reader-57.jpg` : `${lang}-reader.jpg`} />
 
-        {/* Physical RTL page turn: each page is cropped to its own paper sheet so dark chrome never crosses the page */}
+        {/* Physical RTL page turn: opaque black backing + clamped incoming sheet prevent bleed-through and overshoot duplication */}
         {f >= TURN && (
-          <div style={{ position: "absolute", left: pageLeft, top: 0, width: pageW, height: H, overflow: "hidden", perspective: 1400 }}>
+          <div
+            style={{
+              position: "absolute",
+              left: pageLeft,
+              top: 0,
+              width: pageW,
+              height: H,
+              overflow: "hidden",
+              background: "#000",
+              perspective: 1400,
+            }}
+          >
             {/* Incoming page 57 entering cleanly from left */}
             <div
               style={{
                 position: "absolute",
                 inset: 0,
                 overflow: "hidden",
-                transform: `translateX(${lerp(-pageW - 24, 0, p)}px) rotateY(${lerp(8, 0, p)}deg)`,
+                transform: `translateX(${Math.min(0, lerp(-pageW - 24, 0, p))}px) rotateY(${lerp(8, 0, clamp(p, 0, 1))}deg)`,
               }}
             >
               <Img
@@ -614,13 +641,13 @@ export const ReaderScene: FC<SceneProps> = ({ t, lang, dur }) => {
                 style={{ position: "absolute", top: 0, left: -pageLeft, width: W, height: H }}
               />
             </div>
-            {/* Outgoing page 56 turning cleanly out to the right */}
+            {/* Outgoing page 56 turning cleanly out to the right (top HUD bar cropped off so no dark bar slides over paper) */}
             <div
               style={{
                 position: "absolute",
                 inset: 0,
                 overflow: "hidden",
-                transform: `translateX(${lerp(0, pageW + 24, p)}px) rotateY(${lerp(0, -10, p)}deg)`,
+                transform: `translateX(${lerp(0, pageW + 24, p)}px) rotateY(${lerp(0, -10, clamp(p, 0, 1))}deg)`,
                 boxShadow: "-24px 0 40px rgba(0,0,0,0.45)",
               }}
             >
@@ -628,11 +655,12 @@ export const ReaderScene: FC<SceneProps> = ({ t, lang, dur }) => {
                 src={staticFile(`shots/${lang}-reader.jpg`)}
                 style={{ position: "absolute", top: 0, left: -pageLeft, width: W, height: H }}
               />
+              <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 48, background: C.paper }} />
             </div>
           </div>
         )}
 
-        {/* Crisp overlaid DotTrack footer showing live page increment */}
+        {/* Crisp overlaid DotTrack footer showing live RTL progress increment */}
         <div
           style={{
             position: "absolute",
@@ -652,7 +680,7 @@ export const ReaderScene: FC<SceneProps> = ({ t, lang, dur }) => {
           }}
         >
           <span style={{ color: C.fg, fontWeight: 500 }}>P.{p > 0.5 ? 57 : 56} / 193</span>
-          <DotTrack count={34} progress={lerp(0.29, 0.34, p)} dotSize={7} gap={7} />
+          <DotTrack count={34} rtl progress={lerp(10 / 34, 11 / 34, clamp(p, 0, 1))} dotSize={7} gap={7} />
           <span lang={lang} style={{ fontFamily: SANS(lang), fontSize: 16 }}>
             {t.ui.modes[0]}
           </span>
@@ -822,11 +850,11 @@ export const DirectionScene: FC<SceneProps> = ({ t, lang, dur }) => {
     const rowS = 1;
     const rowOp = 1;
 
-    // 2. Two-page spread (pages 0 & 1 paired tightly center-stage; others step quietly back)
+    // 2. Two-page spread (pages 0 & 1 paired tightly center-stage; one quiet ghost each side)
     const spreadX = i === 0 ? 560 + 4 : i === 1 ? 560 - PW * 1.25 - 4 : i === 2 ? 960 : 80;
     const spreadY = i <= 1 ? 74 : 114;
     const spreadS = i <= 1 ? 1.25 : 0.78;
-    const spreadOp = i <= 1 ? 1 : 0.22;
+    const spreadOp = i <= 1 ? 1 : i === 4 ? 0 : 0.22;
 
     // 3. Webtoon continuous vertical column scrolling upward
     const colX = 560 - (PW * 1.18) / 2;
@@ -1316,10 +1344,11 @@ export const DockerScene: FC<SceneProps> = ({ t, lang, dur }) => {
   const isDone = typedLen >= COMMAND.length;
   const ready = sp(f, "solid", doneAt + 12);
 
-  // Split typed command to highlight the image tag cleanly
+  // Highlight the image reference from its very first typed character
   const shown = COMMAND.slice(0, typedLen);
   const tagMarker = "ghcr.io/tabunugoku/mars:1";
-  const tagIdx = shown.indexOf("ghcr.io/");
+  const tagStart = COMMAND.indexOf("ghcr.io/");
+  const tagIdx = typedLen > tagStart ? tagStart : -1;
 
   return (
     <SceneShell dur={dur}>

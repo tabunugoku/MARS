@@ -14,7 +14,6 @@ if (!key) {
 }
 const args = process.argv.slice(2);
 const force = args.includes("--force");
-const only = args.filter((a) => a.endsWith(".mp3"));
 const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "audio");
 await mkdir(outDir, { recursive: true });
 
@@ -105,18 +104,42 @@ async function exists(p) {
   }
 }
 
-for (const job of [music, ...effects]) {
+const jobs = [music, ...effects];
+const knownFiles = new Set(jobs.map((j) => j.file));
+const only = [];
+for (const a of args) {
+  if (a === "--force") continue;
+  if (a.startsWith("-")) {
+    console.error(`Unknown option: ${a}`);
+    process.exit(1);
+  }
+  if (!knownFiles.has(a)) {
+    console.error(`Unknown audio file: ${a}. Expected one of: ${[...knownFiles].join(", ")}`);
+    process.exit(1);
+  }
+  only.push(a);
+}
+
+for (const job of jobs) {
   if (only.length && !only.includes(job.file)) continue;
   const dest = path.join(outDir, job.file);
   if (!force && (await exists(dest))) {
     console.log(`skip ${job.file} (exists)`);
     continue;
   }
-  const res = await fetch(job.url, {
-    method: "POST",
-    headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify(job.body),
-  });
+  let res;
+  try {
+    res = await fetch(job.url, {
+      method: "POST",
+      headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify(job.body),
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch (err) {
+    console.error(`failed ${job.file}: ${err instanceof Error ? err.message : String(err)}`);
+    process.exitCode = 1;
+    continue;
+  }
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 400);
     console.error(`failed ${job.file}: HTTP ${res.status} ${detail}`);

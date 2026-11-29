@@ -120,12 +120,13 @@ export const DotTrack: FC<{
   progress: number;
   dotSize?: number;
   gap?: number;
+  rtl?: boolean;
   style?: CSSProperties;
-}> = ({ count, progress, dotSize = 8, gap = 7, style }) => {
+}> = ({ count, progress, dotSize = 8, gap = 7, rtl = false, style }) => {
   const clamped = Math.max(0, Math.min(1, progress));
   const activeIdx = Math.min(count - 1, Math.floor(clamped * count));
   return (
-    <div style={{ display: "flex", alignItems: "center", gap, ...style }}>
+    <div style={{ display: "flex", flexDirection: rtl ? "row-reverse" : "row", alignItems: "center", gap, ...style }}>
       {Array.from({ length: count }, (_, i) => {
         const isHere = i === activeIdx;
         const isDone = i < activeIdx;

@@ -11,7 +11,7 @@ them.
 | Frames | Scene | Caption (ja) |
 |---|---|---|
 | 0–165 | Overture: procedural 3D dot-rendered Mars assembling beside "MARS: A Reading Server" | — |
-| 155–345 | Corner-bleed library with straddling folder tree & 7 format chips | 置いたフォルダを MARS が自動で読み込みます |
+| 155–345 | Corner-bleed library with straddling folder tree & 7 format chips | マンガのフォルダを指定すると、MARS が自動で読み込みます |
 | 335–515 | Series page with camera push & metadata lock satellite | シリーズと巻にまとまり、メタデータも編集できます |
 | 505–715 | Browser reader with physical 3D RTL page turn, keycap & DotTrack | 専用アプリなしでブラウザからそのまま読めます |
 | 705–885 | Interactive reading modes morphing RTL → Spread → Webtoon scroll | 右開き・見開き・縦スクロールを切り替えられます |

@@ -2,7 +2,7 @@
 // Nine richly choreographed scenes united by a living cosmic night chart,
 // procedural 3D dot-rendered Mars, Feel physical springs, Stageshow framing,
 // and ElevenLabs BGM + picture-synced SFX.
-import { useState, type FC } from "react";
+import { useEffect, useState, type FC } from "react";
 import { AbsoluteFill, Audio, Sequence, continueRender, delayRender, interpolate, staticFile, useCurrentFrame } from "remotion";
 import type { Lang } from "./captions";
 import { en } from "./captions.en";
@@ -21,8 +21,7 @@ import {
 } from "./Scenes";
 import { C } from "./tokens";
 
-const OVERLAP = 10;
-
+// Each scene's start frame overlaps the previous scene's end by 10 frames.
 const SCENES = [
   ["overture", 0, 165],
   ["folders", 155, 190],
@@ -39,7 +38,7 @@ export const DURATION = 1680;
 
 function useGeist() {
   const [handle] = useState(() => delayRender("Loading Geist"));
-  useState(() => {
+  useEffect(() => {
     const face = new FontFace("Geist", `url(${staticFile("fonts/geist.woff2")}) format("woff2")`, { weight: "100 900" });
     face
       .load()
@@ -51,8 +50,7 @@ function useGeist() {
         () => continueRender(handle),
         () => continueRender(handle),
       );
-    return null;
-  });
+  }, [handle]);
 }
 
 export const Promo: FC<{ lang: Lang }> = ({ lang }) => {
@@ -68,10 +66,10 @@ export const Promo: FC<{ lang: Lang }> = ({ lang }) => {
     { extrapolateLeft: "clamp", extrapolateRight: "clamp" },
   );
 
-  // Subtle top orbital progress rail visible across feature scenes (fades out during overture & finale)
+  // Subtle top orbital progress rail visible across feature scenes (never overlaps Overture's DotTrack or Finale)
   const railOpacity = interpolate(
     f,
-    [135, 165, 1405, 1440],
+    [155, 175, 1410, 1430],
     [0, 0.72, 0.72, 0],
     { extrapolateLeft: "clamp", extrapolateRight: "clamp" },
   );
@@ -81,8 +79,7 @@ export const Promo: FC<{ lang: Lang }> = ({ lang }) => {
       <CosmicBackdrop frame={f} totalFrames={DURATION} />
 
       {SCENES.map(([name, from, dur]) => {
-        const d = name === "finale" ? dur : dur + OVERLAP;
-        const props = { t, lang, dur: d };
+        const props = { t, lang, dur };
         const body =
           name === "overture" ? (
             <OvertureScene {...props} />
@@ -104,7 +101,7 @@ export const Promo: FC<{ lang: Lang }> = ({ lang }) => {
             <FinaleScene t={t} lang={lang} />
           );
         return (
-          <Sequence key={name} from={from} durationInFrames={d} name={name}>
+          <Sequence key={name} from={from} durationInFrames={dur} name={name}>
             {body}
           </Sequence>
         );
