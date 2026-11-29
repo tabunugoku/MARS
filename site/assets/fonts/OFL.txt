@@ -1,8 +1,16 @@
-Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+Fonts bundled in this folder (subsets of the originals, converted to WOFF2):
 
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
-This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
+instrument-sans-subset.woff2 - Instrument Sans
+Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
+
+noto-sans-jp-400.woff2, noto-sans-jp-500.woff2 - Noto Sans JP
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+
+Both are licensed under the SIL Open Font License, Version 1.1, copied below
+and available with a FAQ at https://openfontlicense.org
+
+-----------------------------------------------------------
+https://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
@@ -18,7 +26,7 @@ with others.
 
 The OFL allows the licensed fonts to be used, studied, modified and
 redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded,
+fonts, including any derivative works, can be bundled, embedded, 
 redistributed and/or sold with any software provided that any reserved
 names are not used by derivative works. The fonts and derivatives,
 however, cannot be released under any other type of license. The
