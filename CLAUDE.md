@@ -32,13 +32,17 @@ a `code` and a message in the request's `Accept-Language`, and
 
 ## Working agreement
 
-- **Opus** (lead session) owns design tokens, shared components, the reader's
-  interaction model, screen specs (`docs/dev/screens/`), integration and review.
+- **Gemini 4 Neon** (lead session, Antigravity `agy`) owns design tokens,
+  shared components, the reader's interaction model, screen specs
+  (`docs/dev/screens/`), integration and review. It writes specs and
+  reviews diffs; it does not do large implementation itself.
 - **Haiku** subagents implement one screen each from its spec. A Haiku task
   edits only the files its spec lists. It reads
-  `.claude/skills/mars-design/SKILL.md` first and follows it.
-- **Codex** (`codex:codex-rescue`) runs adversarial reviews at milestones.
-  Findings are triaged by Opus; fixes go back to Haiku.
+  `.claude/skills/mars-design/SKILL.md` first and follows it. Work that needs
+  design or copy judgement (the site, the promo video) may go to **Sonnet**.
+- **Adversarial reviews** at milestones are run by Gemini 4 Neon in a
+  separate session with a fresh context (an Orca worker, `--agent antigravity`),
+  read-only. The lead triages the findings; fixes go back to Haiku.
 
 ## Commands (run in `web/`)
 
