@@ -275,6 +275,22 @@ h1, h2, h3, p, li { word-break: auto-phrase; line-break: strict; } h1, h2 { text
     </div></div>
   </section>
 
+  <!-- 1b. VIDEO -->
+  <section class="section ground-surface tonal" id="video" data-screen="free" aria-labelledby="vid-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="vid-h">56 秒で見る MARS</h2>
+        <p>フォルダの読み込みからブラウザで読む流れ、スマホとの進捗同期、Mihon・OPDS 連携、Docker での起動までを 1 本にまとめました。音声と字幕が入っています。</p>
+      </div>
+      <div class="vid">
+        <video class="vid__el" controls playsinline preload="none" width="1920" height="1080" poster="../assets/video/promo-ja-poster.jpg" aria-label="MARS v1.0 紹介動画（56 秒）">
+          <source src="../assets/video/promo-ja.mp4" type="video/mp4">
+          お使いのブラウザでは動画を再生できません。<a href="../assets/video/promo-ja.mp4">MP4 をダウンロード</a>（約 14 MiB）。
+        </video>
+      </div>
+    </div>
+  </section>
+
   <!-- 2. READER -->
   <section class="section tonal" id="read" data-screen="free" aria-labelledby="read-h">
     <div class="wrap">
@@ -539,7 +555,7 @@ h1, h2, h3, p, li { word-break: auto-phrase; line-break: strict; } h1, h2 { text
           <a class="nav__logo" href="#top"><img class="appmark" src="../assets/mars-icon.svg" alt="" width="40" height="40"><span class="nav__name"><b>MARS</b><span class="sr-only">: </span><small>A Reading Server</small></span></a>
           <p class="footer__lede">手元のマンガ・コミックをブラウザで読める、セルフホスト型の読書サーバーです。</p>
         </div>
-        <div class="span-2 footer__col"><h3>機能</h3><ul><li><a href="#read">リーダー</a></li><li><a href="#library">ライブラリ</a></li><li><a href="#connect">連携</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>機能</h3><ul><li><a href="#video">動画</a></li><li><a href="#read">リーダー</a></li><li><a href="#library">ライブラリ</a></li><li><a href="#connect">連携</a></li></ul></div>
         <div class="span-2 footer__col"><h3>導入</h3><ul><li><a href="#compare">比較</a></li><li><a href="https://github.com/tabunugoku/MARS/blob/main/docs/install/docker.ja.md">Docker</a></li><li><a href="https://github.com/tabunugoku/MARS/blob/main/docs/install/truenas.ja.md">TrueNAS SCALE</a></li></ul></div>
         <div class="span-2 footer__col"><h3>資料</h3><ul><li><a href="https://github.com/tabunugoku/MARS/blob/main/docs/README.ja.md">ドキュメント</a></li><li><a href="https://github.com/tabunugoku/MARS/blob/main/docs/api.ja.md">API</a></li><li><a href="https://github.com/tabunugoku/MARS/blob/main/docs/roadmap.ja.md">ロードマップ</a></li></ul></div>
         <div class="span-2 footer__col"><h3>プロジェクト</h3><ul><li><a href="https://github.com/tabunugoku/MARS">GitHub</a></li><li><a href="https://github.com/tabunugoku/MARS/releases">リリース</a></li><li><a href="https://github.com/tabunugoku/MARS/blob/main/LICENSE">MIT ライセンス</a></li></ul></div>

@@ -400,3 +400,12 @@ html[data-theme="dark"] .dgp { background-image: radial-gradient(rgb(255 255 255
 .cmp__srcs summary::before { content: ""; flex: none; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .2s ease; }
 .cmp__srcs[open] summary::before { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) { .cmp__srcs summary::before { transition: none; } }
+
+/* video: the launch film, in the same frame as the screens and the terminal */
+.vid { color: #f1e8e3; border-radius: var(--r-lg); overflow: hidden; background: #0b0706; box-shadow: 0 0 0 1px rgb(28 20 18 / .5), 0 30px 60px -30px rgb(28 20 18 / .55); }
+.vid__el { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0b0706; }
+.vid__el:focus-visible { outline: none; }
+.vid:has(.vid__el:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.vid__el a { color: #f1e8e3; text-decoration: underline; text-underline-offset: 3px; }
+html { scroll-padding-top: var(--nav); }
+html[data-theme="dark"] .vid { box-shadow: 0 0 0 1px rgb(255 255 255 / .09), 0 30px 60px -30px rgb(0 0 0 / .7); }
