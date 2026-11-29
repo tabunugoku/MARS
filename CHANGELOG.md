@@ -97,7 +97,7 @@ below) and these changes on top.
 Withdrawn on 2026-11-14: testing on a large real library found the server
 running out of memory and blocking writes for minutes while deleting a
 library. The release, its tag and its images were removed; the fixes are
-listed under Unreleased.
+listed in 0.1.0 to 1.0.0 above.
 
 The first public release.
 

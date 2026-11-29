@@ -31,7 +31,7 @@ MARS is a lightweight, self-hosted comic and manga server. A single static Go bi
 
 ![Library grid in the light theme with the sort and filter bar](docs/screenshots/desktop-library-light.webp)
 
-The library grid has sort and filter controls and unread badges. You can switch between the dark theme (night chart) and the light theme (chart paper).
+The library grid has sort and filter controls and unread badges. You can switch between the dark and light themes.
 
 ### Mobile and PWA
 
@@ -85,7 +85,6 @@ MARS never writes to your comics folder, so we recommend mounting it read-only (
 - Your progress is saved, and you can continue to the next book.
 - Choose a background color: black, gray, or white.
 - Desktop and mobile have separate reader settings. You can also override them for a series or a single book.
-- Use the light theme (chart paper) or the dark theme (night chart).
 
 ### Collections and read lists
 
@@ -160,7 +159,7 @@ volumes:
   mars-data:
 ```
 
-The named volume `mars-data` works as is. If you use a bind mount for `/data` instead, see "Volumes and permissions" in [Install with Docker](docs/install/docker.md).
+The named volume `mars-data` works as is. If you use a bind mount for `/data` instead, see [Volumes and permissions](docs/install/docker.md#volumes-and-permissions).
 
 For more detail, see [Install with Docker](docs/install/docker.md). For TrueNAS SCALE, see [Install MARS on TrueNAS SCALE](docs/install/truenas.md).
 
