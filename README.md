@@ -6,11 +6,61 @@ English | [日本語](README.ja.md)
 
 *Your manga. Your server. Your universe.*
 
-> The current version is v0.1.4, a preview. v1.0.0 was withdrawn after problems with large libraries were found.
+[Official site](https://tabunugoku.github.io/MARS/) · [Launch video (56s)](https://tabunugoku.github.io/MARS/#video) · [Documentation](docs/README.md) · [Releases](https://github.com/tabunugoku/MARS/releases) · [License](LICENSE)
 
 ![MARS home screen](docs/screenshots/desktop-home.webp)
 
 MARS is a lightweight, self-hosted comic and manga server. A single static Go binary includes SQLite and the web UI. It scans your folders, builds series and books, and lets you read them in the reader from any browser. It needs no external database.
+
+## At a glance
+
+- One static Go binary with SQLite and the web UI built in. No external database.
+- A Docker image of about 8 MiB (unpacked) for `linux/amd64` and `linux/arm64`.
+- Folders become series as they are. You do not need to rename or move files.
+- Works with Mihon through a Komga-compatible API, and with OPDS 1.2 (including OPDS-PSE) apps.
+- Installable as a PWA, with light and dark themes, in English and Japanese.
+
+## Screenshots
+
+| Series and volumes | Browser reader |
+| --- | --- |
+| ![Series detail with cover, metadata, tags, progress, and volumes](docs/screenshots/desktop-series.webp) | ![Web reader with the top bar and page scrubber](docs/screenshots/desktop-reader.webp) |
+| The series page shows the cover, metadata, tags, reading progress, and volumes. | The reader has a top bar and a page scrubber. |
+
+### Library and light theme
+
+![Library grid in the light theme with the sort and filter bar](docs/screenshots/desktop-library-light.webp)
+
+The library grid has sort and filter controls and unread badges. You can switch between the dark and light themes.
+
+### Mobile and PWA
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/mobile-home.webp" alt="Home screen on a phone with the bottom tabs" width="260"></td>
+    <td><img src="docs/screenshots/mobile-reader.webp" alt="Reader on a phone" width="260"></td>
+  </tr>
+</table>
+
+On a phone, the home screen has bottom tabs. The reader works with touch.
+
+## How folders map to series
+
+MARS reads your folders as they are. A folder that contains archives becomes a series, and each archive becomes a volume.
+
+```text
+/comics/
+├── Kotonoha Library/          # becomes a series
+│   ├── cover.jpg              # optional series cover
+│   ├── ComicInfo.xml          # optional series/book metadata
+│   ├── Vol. 01.cbz
+│   └── Vol. 02.cbz
+└── Neon Goldfish/
+    ├── Episode 01.cbz
+    └── Episode 02.cbz
+```
+
+MARS never writes to your comics folder, so we recommend mounting it read-only (`:ro`). A CBZ, CBR, or CB7 that holds other archives (one level deep) is read as a single book.
 
 ## Key features
 
@@ -26,6 +76,7 @@ MARS is a lightweight, self-hosted comic and manga server. A single static Go bi
 - Edit metadata in the web UI. Lock a field to keep scans from overwriting it.
 - Deleted files go to the trash, and you can empty it later.
 - Thumbnails can be JPEG, WebP, or AVIF.
+- A CBZ, CBR, or CB7 that holds other archives (one level) is read as one book.
 
 ### Reader
 
@@ -33,6 +84,7 @@ MARS is a lightweight, self-hosted comic and manga server. A single static Go bi
 - Reading in incognito mode does not save your reading progress.
 - Your progress is saved, and you can continue to the next book.
 - Choose a background color: black, gray, or white.
+- Desktop and mobile have separate reader settings. You can also override them for a series or a single book.
 
 ### Collections and read lists
 
@@ -45,7 +97,7 @@ MARS is a lightweight, self-hosted comic and manga server. A single static Go bi
 - Create multiple users. Separate administrators from regular users.
 - Limit which users can access each library.
 - Issue API keys to use MARS from external apps.
-- OPDS 1.2 is supported. You can use it from e-book apps such as Panels, Chunky, and KyBook.
+- OPDS 1.2 is supported, with page streaming (OPDS-PSE). You can use it from e-book apps such as Panels, Chunky, and KyBook.
 - MARS provides a Komga-compatible API, which the Komga extension and tracker in Mihon use.
 - The UI updates in real time as the server changes (SSE).
 - Install MARS as a PWA on the home screen of your phone or tablet.
@@ -58,6 +110,15 @@ MARS is a lightweight, self-hosted comic and manga server. A single static Go bi
 - Regenerate thumbnails and re-analyze media.
 - View analysis errors and missing files in a list.
 - Download a book's file, or download a whole series as a ZIP.
+- Memory use is bounded. The Go memory target follows the container memory limit, and pages up to 200 megapixels are analyzed within a decode memory budget.
+
+## External apps
+
+| App | How it connects | Details |
+| --- | --- | --- |
+| Browser / PWA | The built-in web UI | [Reading](docs/reading.md) |
+| Mihon | Komga-compatible API | [OPDS and the Komga-compatible API](docs/opds-komga.md) |
+| Panels, Chunky, KyBook | OPDS 1.2 with OPDS-PSE | [OPDS and the Komga-compatible API](docs/opds-komga.md) |
 
 ## Quick start
 
@@ -68,7 +129,7 @@ docker run -d --name mars \
   -p 25600:25600 \
   -v mars-data:/data \
   -v /path/to/comics:/comics:ro \
-  ghcr.io/tabunugoku/mars:0.1
+  ghcr.io/tabunugoku/mars:1
 ```
 
 1. Open http://localhost:25600 in your browser.
@@ -79,6 +140,26 @@ docker run -d --name mars \
    ```
 
 3. Go to Admin > Libraries, select **Add library**, enter `/comics` as the folder, and save.
+
+With Docker Compose, save this as `docker-compose.yml` and run `docker compose up -d`.
+
+```yaml
+services:
+  mars:
+    image: ghcr.io/tabunugoku/mars:1
+    container_name: mars
+    restart: unless-stopped
+    ports:
+      - "25600:25600"
+    volumes:
+      - mars-data:/data
+      - /path/to/comics:/comics:ro
+
+volumes:
+  mars-data:
+```
+
+The named volume `mars-data` works as is. If you use a bind mount for `/data` instead, see [Volumes and permissions](docs/install/docker.md#volumes-and-permissions).
 
 For more detail, see [Install with Docker](docs/install/docker.md). For TrueNAS SCALE, see [Install MARS on TrueNAS SCALE](docs/install/truenas.md).
 
@@ -95,6 +176,8 @@ For more detail, see [Install with Docker](docs/install/docker.md). For TrueNAS 
 - [API](docs/api.md)
 - [Backup](docs/backup.md)
 - [Troubleshooting](docs/troubleshooting.md)
+- [Changelog](CHANGELOG.md)
+- [Security policy](SECURITY.md)
 
 ## Footprint
 
@@ -121,6 +204,10 @@ To build the Docker image, run `docker build -t mars .`. For development steps, 
 ## Roadmap
 
 Planned work is listed in [docs/roadmap.md](docs/roadmap.md).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute. To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
 ## License
 
