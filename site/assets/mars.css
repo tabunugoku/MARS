@@ -226,7 +226,7 @@ picture.hero__sky img { display: block; width: 100%; height: 100%; object-fit: c
 .nav__lang { display: flex; align-items: center; margin-right: var(--s-2, 8px); }
 .nav__lang a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; font-size: 14px; line-height: 1; color: var(--muted, #675d58); text-decoration: none; }
 .nav__lang a + a::before { content: "/"; margin-right: 10px; margin-left: -10px; color: var(--muted, #675d58); opacity: .5; }
-.nav__lang a[aria-current] { color: var(--ink, #1c1412); font-weight: 600; }
+.nav__lang a[aria-current] { color: var(--ink, #1c1412); font-weight: 500; }
 .nav__lang a:hover { color: var(--ink, #1c1412); }
 
 /* steps: body copy in the ink (7:1), not the muted grey; English runs longer and the check reads it as body text */
@@ -279,7 +279,6 @@ picture.hero__sky img { display: block; width: 100%; height: 100%; object-fit: c
   .cmp tbody th { width: auto; margin-bottom: 8px; font: 500 17px/1.3 var(--font-display); }
   .cmp td { padding: 4px 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 12px; }
   .cmp td::before { content: attr(data-p); font-weight: 500; }
-}
 }
 
 /* comparison: the two screens are filled by the card (rows share the height), so no empty tail */
@@ -359,8 +358,8 @@ main > section.section:not(#scale) > .wrap, footer.closing > .wrap { height: aut
 
 /* dark: the mark's night tile keeps a hairline so its shape reads on the dark nav */
 html[data-theme="dark"] .nav__logo img.appmark { border-radius: 8px; box-shadow: 0 0 0 1px rgb(255 255 255 / .16); }
-/* phones: the theme button stays in the bar (the kit hides every action but the primary button there); the language switch lives in the open menu */
-@media (max-width: 639px) {
+/* phones and tablets: the theme button stays in the bar (the kit hides every action but the primary button there); the language switch lives in the open menu */
+@media (max-width: 1023px) {
   html .nav:not(.is-open) .nav__actions > .theme-btn { display: inline-grid; }
   html header.nav.nav--centre.is-open .nav__actions { display: flex !important; }
   html header.nav.nav--centre.is-open .nav__actions .nav__lang { display: inline-flex; }
@@ -389,3 +388,15 @@ html[data-theme="dark"] .btn--secondary { border-color: rgb(241 232 227 / .28); 
 .cmp__grp ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0 16px; }
 .cmp__grp a { display: inline-flex; align-items: center; min-height: 32px; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 @media (pointer: coarse) { .cmp__grp a { min-height: 44px; } }
+
+/* dark: the dot grain on the tonal bands and the diagram panel */
+html[data-theme="dark"] .tonal::before { background-image: radial-gradient(rgb(255 255 255 / .09) 1px, transparent 1.4px); }
+html[data-theme="dark"] .dgp { background-image: radial-gradient(rgb(255 255 255 / .09) 1px, transparent 1.4px); }
+/* reduced motion: nothing loops, so the pause button has nothing to pause */
+@media (prefers-reduced-motion: reduce) { .pausebtn { display: none; } }
+/* compare: the source index shows its state with a chevron */
+.cmp__srcs summary { list-style: none; gap: 8px; }
+.cmp__srcs summary::-webkit-details-marker { display: none; }
+.cmp__srcs summary::before { content: ""; flex: none; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .2s ease; }
+.cmp__srcs[open] summary::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .cmp__srcs summary::before { transition: none; } }

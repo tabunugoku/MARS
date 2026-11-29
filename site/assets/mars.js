@@ -200,7 +200,9 @@
   function paint() {
     var dark = root.getAttribute("data-theme") === "dark";
     if (btn) { btn.setAttribute("aria-pressed", String(dark)); btn.setAttribute("aria-label", EN ? (dark ? "Use the light theme" : "Use the dark theme") : (dark ? "ライトモードにする" : "ダークモードにする")); }
-    document.querySelectorAll('meta[name="theme-color"]').forEach(function (t) { t.removeAttribute("media"); t.setAttribute("content", dark ? "#17110f" : "#f6f3ef"); });
+    root.setAttribute("data-tone", dark ? "dark" : "light");
+    document.querySelectorAll(".dg").forEach(function (d) { d.dataset.ground = dark ? "dark" : "light"; });
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (t) { t.setAttribute("content", dark ? "#1a1411" : "#f6f3ef"); });
   }
   if (btn) btn.addEventListener("click", function () {
     var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
