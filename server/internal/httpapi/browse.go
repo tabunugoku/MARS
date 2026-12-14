@@ -34,10 +34,15 @@ func dedupStrings(xs []string) []string {
 	return out
 }
 
-// searchIndexClause returns the SQL predicate and bound argument for matching
+// searchIndexClause returns the SQL subquery and bound argument for matching
 // q against search_index rows of kind ('series' or 'book'). Queries of 3+
-// runes use the FTS5 trigram MATCH index; shorter queries fall back to LIKE.
+// runes use the FTS5 trigram MATCH index (consistent with Search and OPDS,
+// including Unicode case-insensitivity); shorter queries fall back to LIKE.
+// Queries containing a NUL byte safely return no matches instead of failing FTS5.
 func searchIndexClause(kind, q string) (string, any) {
+	if strings.ContainsRune(q, 0) {
+		return `SELECT ref FROM search_index WHERE 0 AND ? IS NOT NULL`, ""
+	}
 	if utf8.RuneCountInString(q) >= 3 {
 		return `SELECT ref FROM search_index WHERE kind = '` + kind + `' AND text MATCH ?`,
 			`"` + strings.ReplaceAll(q, `"`, `""`) + `"`

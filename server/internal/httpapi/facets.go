@@ -35,8 +35,7 @@ func (s *server) ListSeriesFacets(ctx context.Context, req ListSeriesFacetsReque
 	authors := map[string]struct{}{}
 	ages := map[int]struct{}{}
 
-	var strList []string
-	var authorList []struct {
+	type authorName struct {
 		Name string `json:"name"`
 	}
 
@@ -47,19 +46,21 @@ func (s *server) ListSeriesFacets(ctx context.Context, req ListSeriesFacetsReque
 			return nil, err
 		}
 		if gJSON != "" && gJSON != "[]" {
-			strList = strList[:0]
-			if err := json.Unmarshal([]byte(gJSON), &strList); err == nil {
-				for _, v := range strList {
-					genres[v] = struct{}{}
-				}
+			var vals []string
+			if err := json.Unmarshal([]byte(gJSON), &vals); err != nil {
+				return nil, err
+			}
+			for _, v := range vals {
+				genres[v] = struct{}{}
 			}
 		}
 		if tJSON != "" && tJSON != "[]" {
-			strList = strList[:0]
-			if err := json.Unmarshal([]byte(tJSON), &strList); err == nil {
-				for _, v := range strList {
-					tags[v] = struct{}{}
-				}
+			var vals []string
+			if err := json.Unmarshal([]byte(tJSON), &vals); err != nil {
+				return nil, err
+			}
+			for _, v := range vals {
+				tags[v] = struct{}{}
 			}
 		}
 		if pub != "" {
@@ -69,12 +70,13 @@ func (s *server) ListSeriesFacets(ctx context.Context, req ListSeriesFacetsReque
 			languages[lang] = struct{}{}
 		}
 		if aJSON != "" && aJSON != "[]" {
-			authorList = authorList[:0]
-			if err := json.Unmarshal([]byte(aJSON), &authorList); err == nil {
-				for _, a := range authorList {
-					if a.Name != "" {
-						authors[a.Name] = struct{}{}
-					}
+			var vals []authorName
+			if err := json.Unmarshal([]byte(aJSON), &vals); err != nil {
+				return nil, err
+			}
+			for _, a := range vals {
+				if a.Name != "" {
+					authors[a.Name] = struct{}{}
 				}
 			}
 		}

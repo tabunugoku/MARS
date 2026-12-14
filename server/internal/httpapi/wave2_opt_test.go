@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tabunugoku/mars/server/internal/auth"
+	"github.com/tabunugoku/mars/server/internal/db"
+	"github.com/tabunugoku/mars/server/internal/scan"
 )
 
 func TestSinglePassSeriesFacetsParity(t *testing.T) {
@@ -27,7 +31,6 @@ func TestSinglePassSeriesFacetsParity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Scoped to lib-f1: must not include lib-f2 values, must sort ascending, must drop empty strings and NULL ages.
 	var f1 SeriesFacets
 	e.admin.json(http.MethodGet, "/api/v1/series/facets?libraryId=lib-f1", nil, http.StatusOK, &f1)
 	if !slices.Equal(f1.Genres, []string{"Action", "Drama", "Sci-Fi"}) {
@@ -49,27 +52,64 @@ func TestSinglePassSeriesFacetsParity(t *testing.T) {
 		t.Fatalf("ageRatings = %v", f1.AgeRatings)
 	}
 
-	// Empty library returns [] (not null) for all 6 arrays.
+	// Empty library returns six non-nil empty arrays.
 	if _, err := e.db.ExecContext(ctx, `INSERT INTO libraries (id, name, root, kind, created_at) VALUES ('lib-empty', 'Empty', '/empty', 'manga', 1)`); err != nil {
 		t.Fatal(err)
 	}
-	rec := e.admin.do(http.MethodGet, "/api/v1/series/facets?libraryId=lib-empty", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("empty facets -> %d: %s", rec.Code, rec.Body)
+	var empty SeriesFacets
+	e.admin.json(http.MethodGet, "/api/v1/series/facets?libraryId=lib-empty", nil, http.StatusOK, &empty)
+	if empty.Genres == nil || len(empty.Genres) != 0 ||
+		empty.Tags == nil || len(empty.Tags) != 0 ||
+		empty.Publishers == nil || len(empty.Publishers) != 0 ||
+		empty.Languages == nil || len(empty.Languages) != 0 ||
+		empty.Authors == nil || len(empty.Authors) != 0 ||
+		empty.AgeRatings == nil || len(empty.AgeRatings) != 0 {
+		t.Fatalf("empty facets must have six non-nil empty slices: %+v", empty)
 	}
-	if strings.Contains(rec.Body.String(), "null") {
-		t.Fatalf("empty facets contained null: %s", rec.Body.String())
+
+	// Malformed JSON propagates an error instead of silently returning 200.
+	if _, err := e.db.ExecContext(ctx, `INSERT INTO libraries (id, name, root, kind, created_at) VALUES ('lib-bad', 'Bad', '/bad', 'manga', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.ExecContext(ctx, `INSERT INTO series (id, library_id, dir, title, title_sort, status, genres, created_at, updated_at)
+		VALUES ('sf-bad', 'lib-bad', 'sb', 'SB', 'sb', 'ongoing', '{not-an-array', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.admin.do(http.MethodGet, "/api/v1/series/facets?libraryId=lib-bad", nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("malformed facets JSON -> %d, want 500", rec.Code)
 	}
 }
 
-func TestSearchIndexClauseUsesTrigramFor3PlusRunes(t *testing.T) {
-	sub3, arg3 := searchIndexClause("series", `Mars "One"`)
-	if !strings.Contains(sub3, "MATCH ?") || arg3 != `"Mars ""One"""` {
-		t.Fatalf("3+ runes clause = (%q, %v)", sub3, arg3)
+func TestSearchIndexClauseAndHandlersEdgeCases(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	if _, err := e.db.ExecContext(ctx, `INSERT INTO libraries (id, name, root, kind, created_at) VALUES ('lib-s', 'S', '/s', 'manga', 1)`); err != nil {
+		t.Fatal(err)
 	}
-	sub2, arg2 := searchIndexClause("book", "ab")
-	if !strings.Contains(sub2, "LIKE ?") || arg2 != "%ab%" {
-		t.Fatalf("2 runes clause = (%q, %v)", sub2, arg2)
+	if _, err := e.db.ExecContext(ctx, `INSERT INTO series (id, library_id, dir, title, title_sort, status, created_at, updated_at)
+		VALUES ('ss-1', 'lib-s', 'd1', '火星の記録', 'かせいのきろく', 'ongoing', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := scan.IndexSeries(ctx, e.db, "ss-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2-rune Japanese LIKE query and 3-rune trigram MATCH query both find ss-1.
+	for _, q := range []string{"火星", "火星の"} {
+		var got []Series
+		e.admin.json(http.MethodGet, "/api/v1/series?libraryId=lib-s&search="+url.QueryEscape(q), nil, http.StatusOK, &got)
+		if len(got) != 1 || got[0].Id != "ss-1" {
+			t.Fatalf("search %q -> %+v", q, got)
+		}
+	}
+
+	// NUL byte in 3+ rune query must safely return 0 matches (200), not FTS5 500.
+	var nulGot []Series
+	e.admin.json(http.MethodGet, "/api/v1/series?libraryId=lib-s&search="+url.QueryEscape("abc\x00x"), nil, http.StatusOK, &nulGot)
+	if len(nulGot) != 0 {
+		t.Fatalf("NUL query returned %+v, want empty", nulGot)
 	}
 }
 
@@ -117,16 +157,21 @@ func TestOPDSLatestFeedsQueryPlans(t *testing.T) {
 }
 
 func BenchmarkListSeriesFacets(b *testing.B) {
-	e := newEnv(&testing.T{})
-	b.Cleanup(func() {
-		e.hub.Close()
-		e.db.Close()
+	ctx := context.WithValue(context.Background(), userKey, auth.User{
+		ID:           "bench-admin",
+		Role:         "admin",
+		AllLibraries: true,
 	})
-	ctx := context.Background()
-	if _, err := e.db.ExecContext(ctx, `INSERT INTO libraries (id, name, root, kind, created_at) VALUES ('lib-bench', 'Bench', '/bench', 'manga', 1)`); err != nil {
+	d, err := db.Open(ctx, filepath.Join(b.TempDir(), "bench.db"))
+	if err != nil {
 		b.Fatal(err)
 	}
-	tx, err := e.db.BeginTx(ctx, nil)
+	b.Cleanup(func() { d.Close() })
+
+	if _, err := d.ExecContext(ctx, `INSERT INTO libraries (id, name, root, kind, created_at) VALUES ('lib-bench', 'Bench', '/bench', 'manga', 1)`); err != nil {
+		b.Fatal(err)
+	}
+	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -146,14 +191,31 @@ func BenchmarkListSeriesFacets(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	stmt.Close()
-	tx.Commit()
+	if err := stmt.Close(); err != nil {
+		b.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+
+	srv := &server{Deps: Deps{DB: d}}
+	libID := "lib-bench"
+	req := ListSeriesFacetsRequestObject{Params: ListSeriesFacetsParams{LibraryId: &libID}}
+
+	// Validate seeded output before timing.
+	warm, err := srv.ListSeriesFacets(ctx, req)
+	if err != nil {
+		b.Fatal(err)
+	}
+	got := SeriesFacets(warm.(ListSeriesFacets200JSONResponse))
+	if len(got.Genres) != 16 || len(got.Tags) != 30 || len(got.Publishers) != 20 || len(got.Authors) != 100 || len(got.AgeRatings) != 4 {
+		b.Fatalf("unexpected seeded facets counts: %+v", got)
+	}
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		rec := e.admin.do(http.MethodGet, "/api/v1/series/facets?libraryId=lib-bench", nil)
-		if rec.Code != http.StatusOK {
-			b.Fatalf("status %d", rec.Code)
+		if _, err := srv.ListSeriesFacets(ctx, req); err != nil {
+			b.Fatal(err)
 		}
 	}
 }
