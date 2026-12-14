@@ -130,9 +130,9 @@ export default function Screen() {
 function SeriesPage({ id }: { id: string }) {
   const t = useT(m);
   const { data, error, reload } = useApi(async (signal) => {
-    const series = await api.seriesById(id);
+    const series = await api.seriesById(id, signal);
     if (!series || signal.aborted) return null;
-    const [library, books] = await Promise.all([api.library(series.libraryId), api.booksOfSeries(id)]);
+    const [library, books] = await Promise.all([api.library(series.libraryId, signal), api.booksOfSeries(id, signal)]);
     return { series, library, books };
   }, [id]);
   // New or analysed books, and reading on another tab or device.

@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // OPDS 1.2 catalog (see docs/dev/opds-komga-spec.md). Feeds are Atom documents built
@@ -207,8 +206,12 @@ func trimPage[T any](xs []T) ([]T, bool) {
 // opdsSeriesWindow lists one page of visible series. tail must end with
 // "LIMIT ? OFFSET ?"; args are the placeholders before it.
 func (s *server) opdsSeriesWindow(ctx context.Context, r *http.Request, where, tail string, args ...any) ([]Series, bool, error) {
+	return s.opdsSeriesWindowIndexed(ctx, r, "", where, tail, args...)
+}
+
+func (s *server) opdsSeriesWindowIndexed(ctx context.Context, r *http.Request, index, where, tail string, args ...any) ([]Series, bool, error) {
 	limit, offset := opdsWindow(opdsPageOf(r))
-	out, err := s.listSeries(ctx, where, tail, append(args, limit, offset)...)
+	out, err := s.listSeriesIndexed(ctx, index, where, tail, append(args, limit, offset)...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -218,8 +221,12 @@ func (s *server) opdsSeriesWindow(ctx context.Context, r *http.Request, where, t
 
 // opdsBookWindow is opdsSeriesWindow for books.
 func (s *server) opdsBookWindow(ctx context.Context, r *http.Request, where, tail string, args ...any) ([]Book, bool, error) {
+	return s.opdsBookWindowIndexed(ctx, r, "", where, tail, args...)
+}
+
+func (s *server) opdsBookWindowIndexed(ctx context.Context, r *http.Request, index, where, tail string, args ...any) ([]Book, bool, error) {
 	limit, offset := opdsWindow(opdsPageOf(r))
-	out, err := s.listBooks(ctx, where, tail, append(args, limit, offset)...)
+	out, err := s.listBooksIndexed(ctx, index, where, tail, append(args, limit, offset)...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -370,7 +377,11 @@ func (s *server) opdsKeepReading(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) opdsLatestSeries(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	xs, more, err := s.opdsSeriesWindow(ctx, r, ``, `ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`)
+	index := ""
+	if seesAllLibraries(ctx) {
+		index = "series_created"
+	}
+	xs, more, err := s.opdsSeriesWindowIndexed(ctx, r, index, ``, `ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`)
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return
@@ -382,7 +393,11 @@ func (s *server) opdsLatestSeries(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) opdsLatestBooks(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	books, more, err := s.opdsBookWindow(ctx, r, ``, `ORDER BY b.created_at DESC, b.id DESC LIMIT ? OFFSET ?`)
+	index := ""
+	if seesAllLibraries(ctx) {
+		index = "books_recent"
+	}
+	books, more, err := s.opdsBookWindowIndexed(ctx, r, index, ``, `ORDER BY b.created_at DESC, b.id DESC LIMIT ? OFFSET ?`)
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return
@@ -569,16 +584,6 @@ func (s *server) opdsSearchDoc(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
-// opdsSeriesMatch is the search condition of Search (browse.go): trigram
-// matching from three characters, LIKE below that.
-func opdsSeriesMatch(q string) (string, any) {
-	if utf8.RuneCountInString(q) >= 3 {
-		return ` AND s.id IN (SELECT ref FROM search_index WHERE kind = 'series' AND text MATCH ?)`,
-			`"` + strings.ReplaceAll(q, `"`, `""`) + `"`
-	}
-	return ` AND s.id IN (SELECT ref FROM search_index WHERE kind = 'series' AND text LIKE ? ESCAPE '\')`, likePattern(q)
-}
-
 func (s *server) opdsSearch(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -588,8 +593,8 @@ func (s *server) opdsSearch(w http.ResponseWriter, r *http.Request) {
 		s.writeFeed(ctx, w, spec, []opdsEntry{})
 		return
 	}
-	where, match := opdsSeriesMatch(q)
-	xs, more, err := s.opdsSeriesWindow(ctx, r, where, `ORDER BY s.title_sort, s.id LIMIT ? OFFSET ?`, match)
+	sub, match := searchIndexClause("series", q)
+	xs, more, err := s.opdsSeriesWindow(ctx, r, ` AND s.id IN (`+sub+`)`, `ORDER BY s.title_sort, s.id LIMIT ? OFFSET ?`, match)
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return

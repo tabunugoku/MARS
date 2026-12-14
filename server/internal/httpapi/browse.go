@@ -18,6 +18,38 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
+// dedupStrings returns unique values from xs preserving first-seen order.
+func dedupStrings(xs []string) []string {
+	if len(xs) <= 1 {
+		return xs
+	}
+	seen := make(map[string]struct{}, len(xs))
+	out := make([]string, 0, len(xs))
+	for _, x := range xs {
+		if _, ok := seen[x]; !ok {
+			seen[x] = struct{}{}
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// searchIndexClause returns the SQL subquery and bound argument for matching
+// q against search_index rows of kind ('series' or 'book'). Queries of 3+
+// runes use the FTS5 trigram MATCH index (consistent with Search and OPDS,
+// including Unicode case-insensitivity); shorter queries fall back to LIKE.
+// Queries containing a NUL byte safely return no matches instead of failing FTS5.
+func searchIndexClause(kind, q string) (string, any) {
+	if strings.ContainsRune(q, 0) {
+		return `SELECT ref FROM search_index WHERE 0 AND ? IS NOT NULL`, ""
+	}
+	if utf8.RuneCountInString(q) >= 3 {
+		return `SELECT ref FROM search_index WHERE kind = '` + kind + `' AND text MATCH ?`,
+			`"` + strings.ReplaceAll(q, `"`, `""`) + `"`
+	}
+	return `SELECT ref FROM search_index WHERE kind = '` + kind + `' AND text LIKE ? ESCAPE '\'`, likePattern(q)
+}
+
 // Per-user book counts of a series s, for filters and sorting. Each takes
 // the caller's user id as its one argument.
 const (
@@ -54,14 +86,7 @@ func (s *server) querySeries(ctx context.Context, p ListSeriesParams, libraryIDs
 	var where []string
 	var args []any
 	if len(libraryIDs) > 0 {
-		seen := make(map[string]struct{}, len(libraryIDs))
-		uniq := make([]string, 0, len(libraryIDs))
-		for _, id := range libraryIDs {
-			if _, ok := seen[id]; !ok {
-				seen[id] = struct{}{}
-				uniq = append(uniq, id)
-			}
-		}
+		uniq := dedupStrings(libraryIDs)
 		if len(uniq) == 1 {
 			where, args = append(where, `s.library_id = ?`), append(args, uniq[0])
 		} else {
@@ -74,8 +99,9 @@ func (s *server) querySeries(ctx context.Context, p ListSeriesParams, libraryIDs
 		where, args = append(where, `s.library_id = ?`), append(args, *p.LibraryId)
 	}
 	if p.Search != nil && strings.TrimSpace(*p.Search) != "" {
-		where = append(where, `s.id IN (SELECT ref FROM search_index WHERE kind = 'series' AND text LIKE ? ESCAPE '\')`)
-		args = append(args, likePattern(strings.TrimSpace(*p.Search)))
+		sub, arg := searchIndexClause("series", strings.TrimSpace(*p.Search))
+		where = append(where, `s.id IN (`+sub+`)`)
+		args = append(args, arg)
 	}
 	if p.Status != nil && len(*p.Status) > 0 {
 		where = append(where, `s.status IN (`+placeholders(len(*p.Status))+`)`)
@@ -363,22 +389,13 @@ func (s *server) Search(ctx context.Context, req SearchRequestObject) (SearchRes
 		return Search200JSONResponse(res), nil
 	}
 	// trigram needs three characters; shorter queries use LIKE on the index.
-	var seriesCond, bookCond string
-	var match any
-	if utf8.RuneCountInString(q) >= 3 {
-		seriesCond = ` AND s.id IN (SELECT ref FROM search_index WHERE kind = 'series' AND text MATCH ?)`
-		bookCond = ` AND b.id IN (SELECT ref FROM search_index WHERE kind = 'book' AND text MATCH ?)`
-		match = `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
-	} else {
-		seriesCond = ` AND s.id IN (SELECT ref FROM search_index WHERE kind = 'series' AND text LIKE ? ESCAPE '\')`
-		bookCond = ` AND b.id IN (SELECT ref FROM search_index WHERE kind = 'book' AND text LIKE ? ESCAPE '\')`
-		match = likePattern(q)
-	}
-	series, err := s.listSeries(ctx, seriesCond, "ORDER BY s.title_sort LIMIT 20", match)
+	seriesSub, match := searchIndexClause("series", q)
+	bookSub, _ := searchIndexClause("book", q)
+	series, err := s.listSeries(ctx, ` AND s.id IN (`+seriesSub+`)`, "ORDER BY s.title_sort LIMIT 20", match)
 	if err != nil {
 		return nil, err
 	}
-	books, err := s.listBooks(ctx, bookCond, "ORDER BY b.title, b.number_sort LIMIT 20", match)
+	books, err := s.listBooks(ctx, ` AND b.id IN (`+bookSub+`)`, "ORDER BY b.title, b.number_sort LIMIT 20", match)
 	if err != nil {
 		return nil, err
 	}

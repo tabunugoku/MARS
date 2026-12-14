@@ -127,8 +127,11 @@ export default function Screen() {
   const [tab, setTab] = useState<TabKey>("all");
 
   // Genre chips (book cards carry their series title).
-  const genreList = useApi(() => api.genres(), []);
-  const results = useApi(() => api.search(term), [term]);
+  const genreList = useApi((signal) => api.genres(undefined, signal), []);
+  const results = useApi(
+    (signal) => (term ? api.search(term, signal) : Promise.resolve({ series: [], books: [], collections: [], readLists: [] })),
+    [term],
+  );
 
   const genres = useMemo(
     () => [...(genreList.data ?? [])].sort((a, b) => a.localeCompare(b, intlLocale(lang))),

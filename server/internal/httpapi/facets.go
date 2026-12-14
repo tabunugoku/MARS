@@ -3,40 +3,122 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"slices"
 )
 
 // ListSeriesFacets returns the filter options of the series list: the
 // distinct values over the live series the caller may see (one library when
 // libraryId is given). Each list is sorted, and an empty one is [] not null.
+//
+// Reads visible series in a single table scan and extracts all six facets in
+// Go rather than running six separate SELECT DISTINCT queries (three of which
+// previously expanded JSON via json_each).
 func (s *server) ListSeriesFacets(ctx context.Context, req ListSeriesFacetsRequestObject) (ListSeriesFacetsResponseObject, error) {
-	lib := req.Params.LibraryId
-	var out SeriesFacets
-	var err error
-	if out.Genres, err = s.facetStrings(ctx, lib, `g.value`, `, json_each(s.genres) g`, ``); err != nil {
+	scope, args := libScope(ctx, "s.library_id")
+	q := `SELECT s.genres, s.tags, s.publisher, s.language, s.authors, s.age_rating
+		FROM series s WHERE s.deleted_at IS NULL AND ` + scope
+	if req.Params.LibraryId != nil {
+		q += ` AND s.library_id = ?`
+		args = append(args, *req.Params.LibraryId)
+	}
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
 		return nil, err
 	}
-	if out.Tags, err = s.facetStrings(ctx, lib, `t.value`, `, json_each(s.tags) t`, ``); err != nil {
+	defer rows.Close()
+
+	genres := map[string]struct{}{}
+	tags := map[string]struct{}{}
+	publishers := map[string]struct{}{}
+	languages := map[string]struct{}{}
+	authors := map[string]struct{}{}
+	ages := map[int]struct{}{}
+
+	type authorName struct {
+		Name string `json:"name"`
+	}
+
+	for rows.Next() {
+		var gJSON, tJSON, pub, lang, aJSON string
+		var age sql.NullInt64
+		if err := rows.Scan(&gJSON, &tJSON, &pub, &lang, &aJSON, &age); err != nil {
+			return nil, err
+		}
+		if gJSON != "" && gJSON != "[]" {
+			var vals []string
+			if err := json.Unmarshal([]byte(gJSON), &vals); err != nil {
+				return nil, err
+			}
+			for _, v := range vals {
+				genres[v] = struct{}{}
+			}
+		}
+		if tJSON != "" && tJSON != "[]" {
+			var vals []string
+			if err := json.Unmarshal([]byte(tJSON), &vals); err != nil {
+				return nil, err
+			}
+			for _, v := range vals {
+				tags[v] = struct{}{}
+			}
+		}
+		if pub != "" {
+			publishers[pub] = struct{}{}
+		}
+		if lang != "" {
+			languages[lang] = struct{}{}
+		}
+		if aJSON != "" && aJSON != "[]" {
+			var vals []authorName
+			if err := json.Unmarshal([]byte(aJSON), &vals); err != nil {
+				return nil, err
+			}
+			for _, a := range vals {
+				if a.Name != "" {
+					authors[a.Name] = struct{}{}
+				}
+			}
+		}
+		if age.Valid {
+			ages[int(age.Int64)] = struct{}{}
+		}
+	}
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if out.Publishers, err = s.facetStrings(ctx, lib, `s.publisher`, ``, ` AND s.publisher <> ''`); err != nil {
-		return nil, err
+
+	return ListSeriesFacets200JSONResponse(SeriesFacets{
+		Genres:     sortedKeys(genres),
+		Tags:       sortedKeys(tags),
+		Publishers: sortedKeys(publishers),
+		Languages:  sortedKeys(languages),
+		Authors:    sortedKeys(authors),
+		AgeRatings: sortedIntKeys(ages),
+	}), nil
+}
+
+func sortedKeys(m map[string]struct{}) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
 	}
-	if out.Languages, err = s.facetStrings(ctx, lib, `s.language`, ``, ` AND s.language <> ''`); err != nil {
-		return nil, err
+	slices.Sort(out)
+	return out
+}
+
+func sortedIntKeys(m map[int]struct{}) []int {
+	out := make([]int, 0, len(m))
+	for k := range m {
+		out = append(out, k)
 	}
-	if out.Authors, err = s.facetStrings(ctx, lib, `json_extract(a.value, '$.name')`, `, json_each(s.authors) a`,
-		` AND json_extract(a.value, '$.name') <> ''`); err != nil {
-		return nil, err
-	}
-	if out.AgeRatings, err = s.facetInts(ctx, lib); err != nil {
-		return nil, err
-	}
-	return ListSeriesFacets200JSONResponse(out), nil
+	slices.Sort(out)
+	return out
 }
 
 // facetRows runs SELECT DISTINCT expr over the series the caller may see:
-// from adds tables (joined to s), cond adds conditions. The caller's
-// library scope applies first, then libraryId when given.
+// from adds tables (joined to s), cond adds conditions. Used by Komga
+// single-facet endpoints.
 func (s *server) facetRows(ctx context.Context, lib *string, expr, from, cond string) (*sql.Rows, error) {
 	scope, args := libScope(ctx, "s.library_id")
 	q := `SELECT DISTINCT ` + expr + ` FROM series s` + from +
@@ -57,23 +139,6 @@ func (s *server) facetStrings(ctx context.Context, lib *string, expr, from, cond
 	out := []string{}
 	for rows.Next() {
 		var v string
-		if err := rows.Scan(&v); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
-}
-
-func (s *server) facetInts(ctx context.Context, lib *string) ([]int, error) {
-	rows, err := s.facetRows(ctx, lib, `s.age_rating`, ``, ` AND s.age_rating IS NOT NULL`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []int{}
-	for rows.Next() {
-		var v int
 		if err := rows.Scan(&v); err != nil {
 			return nil, err
 		}
