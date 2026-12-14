@@ -7,6 +7,25 @@ All notable changes to MARS are listed here. Versions follow
 
 ## Unreleased
 
+## 1.0.2 — 2026-12-15
+
+Configurable oneshot folders and root-file grouping, desktop sidebar and mobile scrolling fixes, and Wave 2 server and web performance improvements.
+
+### Added
+
+- Configurable oneshot subfolders (`oneshotDirs`, matched recursively) and a root-file oneshot toggle (`rootOneshots`) in Library Settings, allowing libraries to mix standard series folders and oneshot directories.
+
+### Changed
+
+- Files placed directly in a library's root folder are now grouped into a single series by default; turn on "Treat root files as individual series" in Library Settings to treat each root file as its own series.
+- Replaced six separate series-facet `SELECT DISTINCT` queries with a single pass over visible series rows, shared FTS5 trigram / short-query search filtering across browse, search, Komga, and OPDS endpoints, and used indexed scans for OPDS latest-series and latest-books feeds.
+- Short-circuited empty search queries on the web search page and threaded `AbortSignal` through dashboard, search, series, and book loaders to cancel stale in-flight requests on navigation.
+
+### Fixed
+
+- Kept the sidebar toggle button accessible while hovering over the collapsed desktop sidebar so the sidebar can be pinned open again.
+- Removed mobile scroll hitching by restricting horizontal shelf scroll-snap to fine pointers and cleaning up scroll-container overflow rules.
+
 ## 1.0.1 — 2026-12-14
 
 Mobile reader page-turn controls, server and frontend performance improvements, and dependency security updates.
