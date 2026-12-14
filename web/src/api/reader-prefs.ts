@@ -121,8 +121,14 @@ export function activeProfile(): ReaderProfile {
  *  profile that was never saved starts from the desktop one, single page. */
 export function getGlobalPrefs(profile: ReaderProfile = activeProfile()): GlobalReaderPrefs {
   if (profile === "desktop") return cache.global;
-  const base = cache.globalMobile ?? { ...cache.global, spread: "off", splitWide: false };
-  return { ...base, tapTurn: base.tapTurn ?? "right", volumeTurn: base.volumeTurn ?? "off" };
+  if (!cache.globalMobile) {
+    return { ...cache.global, spread: "off", splitWide: false, tapTurn: "right", volumeTurn: "off" };
+  }
+  return {
+    ...cache.globalMobile,
+    tapTurn: cache.globalMobile.tapTurn ?? "right",
+    volumeTurn: cache.globalMobile.volumeTurn ?? "off",
+  };
 }
 /** One cached value and how to read and replace it. */
 interface Slot<V> {

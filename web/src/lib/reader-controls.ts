@@ -18,10 +18,10 @@ export function resolveTapAction(opts: {
   if (isMobile && tapTurn === "off") return "chrome";
   if (t > 0.3 && t < 0.7) return "chrome";
   const towardStart = t <= 0.3;
-  if (axis === "y") return towardStart ? -1 : 1;
   if (isMobile) {
     return tapTurn === "left" ? (towardStart ? 1 : -1) : towardStart ? -1 : 1;
   }
+  if (axis === "y") return towardStart ? -1 : 1;
   return forward === -1 ? (towardStart ? 1 : -1) : towardStart ? -1 : 1;
 }
 

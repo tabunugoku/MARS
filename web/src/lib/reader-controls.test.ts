@@ -16,6 +16,14 @@ test("mobile tapTurn='left' reverses horizontal tap direction", () => {
   assert.equal(resolveTapAction({ t: 0.5, axis: "x", forward: 1, isMobile: true, tapTurn: "left" }), "chrome");
 });
 
+test("mobile vertical paged mode also honors left/right tapTurn setting", () => {
+  assert.equal(resolveTapAction({ t: 0.85, axis: "y", forward: 1, isMobile: true, tapTurn: "right" }), 1);
+  assert.equal(resolveTapAction({ t: 0.15, axis: "y", forward: 1, isMobile: true, tapTurn: "right" }), -1);
+  assert.equal(resolveTapAction({ t: 0.15, axis: "y", forward: 1, isMobile: true, tapTurn: "left" }), 1);
+  assert.equal(resolveTapAction({ t: 0.85, axis: "y", forward: 1, isMobile: true, tapTurn: "left" }), -1);
+  assert.equal(resolveTapAction({ t: 0.5, axis: "y", forward: 1, isMobile: true, tapTurn: "left" }), "chrome");
+});
+
 test("mobile tapTurn='off' disables tap page turning everywhere", () => {
   assert.equal(resolveTapAction({ t: 0.1, axis: "x", forward: -1, isMobile: true, tapTurn: "off" }), "chrome");
   assert.equal(resolveTapAction({ t: 0.9, axis: "x", forward: -1, isMobile: true, tapTurn: "off" }), "chrome");

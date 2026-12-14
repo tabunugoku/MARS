@@ -386,7 +386,9 @@ function ReaderBody({
       const el = stageRef.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const t = axis === "x" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+      // Mobile tap zones always use left/right (X) so the configured tap side
+      // works consistently in vertical paged mode as well as horizontal.
+      const t = isMobile || axis === "x" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
       const action = resolveTapAction({ t, axis, forward, isMobile, tapTurn });
       if (action === "chrome") return setChrome((c) => !c);
       swipe.turn(action);

@@ -64,12 +64,13 @@ const m = defineMessages({
     volOff: "オフ",
     volDown: "音量下げ",
     volUp: "音量上げ",
-    volumeNote: "音量ボタンは一部環境（iOS Safari 等）では OS の制限により動作しない場合があります。",
+    mobileControlsNote: "モバイル全体設定に保存されます。音量ボタンは選んだ側で進み、反対側で戻ります（iOS Safari 等では OS の制限により動作しない場合があります）。",
     keyHint: "キー操作: ← → ページ送り / Space 次へ / M メニュー / Esc 閉じる",
     tapHint: "画面の左右をタップでページ送り、中央でメニュー。",
     tapHintRight: "右端タップで進む、左端で戻る、中央でメニュー。",
     tapHintLeft: "左端タップで進む、右端で戻る、中央でメニュー。",
-    tapHintOff: "フリックでページ送り、タップでメニュー。",
+    tapHintOff: "フリックまたはページバーで移動、タップでメニュー。",
+    webtoonHint: "スクロールで読み進め、タップでメニューを開閉します。",
   },
   en: {
     title: "Display settings",
@@ -94,12 +95,13 @@ const m = defineMessages({
     volOff: "Off",
     volDown: "Vol −",
     volUp: "Vol +",
-    volumeNote: "Hardware volume buttons may not work in some mobile browsers (such as iOS Safari) due to OS restrictions.",
+    mobileControlsNote: "Saved to the mobile global profile. The selected volume button advances and the other goes back (may not work in iOS Safari or browsers that intercept volume keys).",
     keyHint: "Keys: ← → turn pages / Space next / M menu / Esc close",
     tapHint: "Tap the left or right side to turn pages, the middle for the menu",
     tapHintRight: "Tap the right side to advance, left to go back, middle for the menu",
     tapHintLeft: "Tap the left side to advance, right to go back, middle for the menu",
-    tapHintOff: "Swipe to turn pages, tap anywhere for the menu",
+    tapHintOff: "Swipe or use the page bar to move, tap anywhere for the menu",
+    webtoonHint: "Scroll to read, tap anywhere for the menu",
   },
 });
 
@@ -138,13 +140,15 @@ export function ReaderSettings({
   const t = useT(m);
   const set = <K extends keyof ReaderPrefs>(k: K) => (v: ReaderPrefs[K]) => onChange({ ...prefs, [k]: v });
   const paged = prefs.direction !== "webtoon";
-  const tapHintText = !isMobile
-    ? t("tapHint")
-    : tapTurn === "off"
-      ? t("tapHintOff")
-      : tapTurn === "left"
-        ? t("tapHintLeft")
-        : t("tapHintRight");
+  const tapHintText = !paged
+    ? t("webtoonHint")
+    : !isMobile
+      ? t("tapHint")
+      : tapTurn === "off"
+        ? t("tapHintOff")
+        : tapTurn === "left"
+          ? t("tapHintLeft")
+          : t("tapHintRight");
   return (
     <AnimatePresence>
       {open && (
@@ -218,7 +222,7 @@ export function ReaderSettings({
                     ["up", t("volUp")],
                   ]}
                 />
-                <p className={cn(typeClass("caption"), "text-white/50")}>{t("volumeNote")}</p>
+                <p className={cn(typeClass("caption"), "text-white/50")}>{t("mobileControlsNote")}</p>
               </div>
             </>
           )}
