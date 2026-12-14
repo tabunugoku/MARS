@@ -878,6 +878,20 @@ func Version(size int64, mtime, format string) string {
 	return fmt.Sprintf("%x", hash(s))
 }
 
+// PageVersion extends Version with the persisted page manifest digest so a
+// same-size/same-mtime reanalysis that remaps pages produces a new URL token
+// and ETag. Falls back to Version when pagesDigest is empty (pre-0015 rows).
+func PageVersion(size int64, mtime, format, pagesDigest string) string {
+	if pagesDigest == "" {
+		return Version(size, mtime, format)
+	}
+	s := fmt.Sprintf("%d-%s-%s", size, mtime, pagesDigest)
+	if archive.Format(format) == archive.PDF {
+		s += "-pdf" + pdfRenderRevision
+	}
+	return fmt.Sprintf("%x", hash(s))
+}
+
 // PageMeta is the lightweight cache validator for a page, resolved without
 // opening the archive or extracting cached pages.
 type PageMeta struct {
@@ -886,17 +900,19 @@ type PageMeta struct {
 	MediaType string
 }
 
-// PageMeta checks that page n of bookID is ready and backed by an existing
-// archive file, returning its ETag and Version for conditional GET handling
-// before OpenPage pays archive or extraction costs.
+// PageMeta checks that page n of bookID is ready and backed by a regular
+// archive file matching the recorded size, returning its ETag and Version for
+// conditional GET handling before OpenPage pays archive or extraction costs.
+// If the file size no longer matches (replaced on disk before rescan), ETag is
+// left empty so the caller falls through to OpenPage instead of returning 304.
 func (s *Service) PageMeta(ctx context.Context, bookID string, n int) (PageMeta, error) {
-	var root, rel, format, mediaType, mtime string
+	var root, rel, format, mediaType, mtime, pagesDigest string
 	var size int64
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT l.root, b.path, b.format, b.size_bytes, b.mtime, p.media_type
+		SELECT l.root, b.path, b.format, b.size_bytes, b.mtime, b.pages_digest, p.media_type
 		FROM books b JOIN libraries l ON l.id = b.library_id JOIN pages p ON p.book_id = b.id
 		WHERE b.id = ? AND p.number = ? AND b.deleted_at IS NULL AND b.media_status = 'ready'`, bookID, n).
-		Scan(&root, &rel, &format, &size, &mtime, &mediaType)
+		Scan(&root, &rel, &format, &size, &mtime, &pagesDigest, &mediaType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PageMeta{}, ErrNotFound
 	}
@@ -907,10 +923,17 @@ func (s *Service) PageMeta(ctx context.Context, bookID string, n int) (PageMeta,
 	if err != nil {
 		return PageMeta{}, err
 	}
-	if _, err := full.Stat(); err != nil {
+	info, err := full.Stat()
+	if err != nil {
 		return PageMeta{}, err
 	}
-	v := Version(size, mtime, format)
+	if !info.Mode().IsRegular() {
+		return PageMeta{}, fmt.Errorf("library: %s is not a regular file", rel)
+	}
+	if info.Size() != size {
+		return PageMeta{}, nil
+	}
+	v := PageVersion(size, mtime, format, pagesDigest)
 	return PageMeta{
 		ETag:      fmt.Sprintf(`"%s-%d-%s"`, bookID, n, v),
 		Version:   v,
@@ -923,6 +946,17 @@ func (s *Service) PageMeta(ctx context.Context, bookID string, n int) (PageMeta,
 // nested CBZ pages come from the page cache, which is checked before the
 // archive is touched.
 func (s *Service) OpenPage(ctx context.Context, bookID string, n int) (Page, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		p, err := s.openPageOnce(ctx, bookID, n)
+		if errors.Is(err, media.ErrManifestChanged) && attempt == 0 {
+			continue
+		}
+		return p, err
+	}
+	return Page{}, media.ErrManifestChanged
+}
+
+func (s *Service) openPageOnce(ctx context.Context, bookID string, n int) (Page, error) {
 	var root, rel, format, entry, mediaType, mtime, pagesDigest string
 	var size int64
 	var randomAccess, hasDrawn int
@@ -941,7 +975,7 @@ func (s *Service) OpenPage(ctx context.Context, bookID string, n int) (Page, err
 	if err != nil {
 		return Page{}, err
 	}
-	v := Version(size, mtime, format)
+	v := PageVersion(size, mtime, format, pagesDigest)
 	etag := fmt.Sprintf(`"%s-%d-%s"`, bookID, n, v)
 
 	if archive.Format(format) == archive.CBZ && (pagesDigest == "" || randomAccess != 0) {

@@ -380,10 +380,10 @@ func (s *server) GetBook(ctx context.Context, req GetBookRequestObject) (GetBook
 
 func (s *server) ListBookPages(ctx context.Context, req ListBookPagesRequestObject) (ListBookPagesResponseObject, error) {
 	var size int64
-	var mtime, status, format string
+	var mtime, status, format, pagesDigest string
 	cond, args := libScope(ctx, "b.library_id")
-	if err := s.DB.QueryRowContext(ctx, `SELECT size_bytes, mtime, media_status, format FROM books b WHERE b.id = ? AND b.deleted_at IS NULL AND `+cond,
-		append([]any{req.BookId}, args...)...).Scan(&size, &mtime, &status, &format); errors.Is(err, sql.ErrNoRows) {
+	if err := s.DB.QueryRowContext(ctx, `SELECT size_bytes, mtime, media_status, format, pages_digest FROM books b WHERE b.id = ? AND b.deleted_at IS NULL AND `+cond,
+		append([]any{req.BookId}, args...)...).Scan(&size, &mtime, &status, &format, &pagesDigest); errors.Is(err, sql.ErrNoRows) {
 		return ListBookPages404JSONResponse{notFound(ctx, "not_found.book")}, nil
 	} else if err != nil {
 		return nil, err
@@ -391,7 +391,7 @@ func (s *server) ListBookPages(ctx context.Context, req ListBookPagesRequestObje
 	if status != "ready" { // pages of a failed or outdated analysis are stale
 		return ListBookPages200JSONResponse{}, nil
 	}
-	v := library.Version(size, mtime, format)
+	v := library.PageVersion(size, mtime, format, pagesDigest)
 	rows, err := s.DB.QueryContext(ctx, `SELECT number, width, height, media_type FROM pages WHERE book_id = ? ORDER BY number`, req.BookId)
 	if err != nil {
 		return nil, err
@@ -496,7 +496,7 @@ func (s *server) servePage(w http.ResponseWriter, r *http.Request) {
 			writeError(r.Context(), w, http.StatusInternalServerError, "server.page_unreadable")
 			return
 		}
-		if inm == meta.ETag || inm == "*" {
+		if meta.ETag != "" && (inm == meta.ETag || inm == "*") {
 			h := w.Header()
 			h.Set("ETag", meta.ETag)
 			if r.URL.Query().Get("v") == meta.Version {

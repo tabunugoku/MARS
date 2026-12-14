@@ -75,6 +75,22 @@ func TestServePageConditional304AndMissingFile(t *testing.T) {
 		t.Fatalf("missing page conditional GET -> %d, want 404", r404.Code)
 	}
 
+	// Changing pages_digest with unchanged size/mtime must invalidate the old ETag.
+	if _, err := e.db.ExecContext(context.Background(), `UPDATE books SET pages_digest = 'remapped00000000' WHERE id = ?`, bookID); err != nil {
+		t.Fatal(err)
+	}
+	reqRemap := httptest.NewRequest(http.MethodGet, "/api/v1/books/"+bookID+"/pages/1", nil)
+	reqRemap.AddCookie(&http.Cookie{Name: cookieName, Value: e.admin.cookie})
+	reqRemap.Header.Set("If-None-Match", etag)
+	rRemap := httptest.NewRecorder()
+	e.h.ServeHTTP(rRemap, reqRemap)
+	if rRemap.Code != http.StatusOK {
+		t.Fatalf("remapped digest with old ETag -> %d, want 200", rRemap.Code)
+	}
+	if rRemap.Header().Get("ETag") == etag {
+		t.Fatalf("remapped digest kept old ETag %q", etag)
+	}
+
 	// Removing the backing file on disk must NOT return 304.
 	if err := os.Remove(cbzPath); err != nil {
 		t.Fatal(err)
