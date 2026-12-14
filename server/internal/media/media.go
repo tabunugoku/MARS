@@ -37,19 +37,21 @@ type Page struct {
 
 // Analysis is the result of reading a book once.
 type Analysis struct {
-	Format    archive.Format
-	Pages     []Page
-	ComicInfo []byte // nil when the archive has no ComicInfo.xml
-	Cover     []byte // raw bytes of the cover page, for the thumbnail
-	CoverPage int    // which page Cover is (1-based)
+	Format       archive.Format
+	Pages        []Page
+	ComicInfo    []byte // nil when the archive has no ComicInfo.xml
+	Cover        []byte // raw bytes of the cover page, for the thumbnail
+	CoverPage    int    // which page Cover is (1-based)
+	RandomAccess bool   // true when the archive supports cheap random entry access
 }
 
 var (
 	ErrNoPages        = errors.New("media: no images in archive")
 	ErrTooLarge       = errors.New("media: image or entry over the size limit")
 	ErrCacheTooBig    = errors.New("media: book exceeds the extraction limit")
-	ErrTooManyPixels  = errors.New("media: image has more pixels than the limit")
-	ErrDecodeTooLarge = fmt.Errorf("%w: decoding needs more memory than allowed", ErrTooLarge)
+	ErrTooManyPixels   = errors.New("media: image has more pixels than the limit")
+	ErrDecodeTooLarge  = fmt.Errorf("%w: decoding needs more memory than allowed", ErrTooLarge)
+	ErrManifestChanged = errors.New("media: page manifest changed during open")
 )
 
 // CheckPixels reads an image's header from r and returns its config. When
