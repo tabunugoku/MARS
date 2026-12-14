@@ -251,23 +251,26 @@ export default function Screen() {
   const ageRatings = [...(facets.data?.ageRatings ?? [])].sort((a, b) => a - b);
   // A page at a time; a new scope, sort or filter starts again from the top.
   const seriesList = usePagedApi(
-    (offset, limit) =>
-      api.seriesPage({
-        libraryId: scope,
-        sort,
-        desc,
-        readState: read.length ? read : undefined,
-        status: status.length ? status : undefined,
-        genres: genre.length ? genre : undefined,
-        tags: tag.length ? tag : undefined,
-        publishers: publisher.length ? publisher : undefined,
-        languages: language.length ? language : undefined,
-        authors: author.length ? author : undefined,
-        ageRatingMax: age,
-        complete,
-        limit,
-        offset,
-      }),
+    (offset, limit, signal) =>
+      api.seriesPage(
+        {
+          libraryId: scope,
+          sort,
+          desc,
+          readState: read.length ? read : undefined,
+          status: status.length ? status : undefined,
+          genres: genre.length ? genre : undefined,
+          tags: tag.length ? tag : undefined,
+          publishers: publisher.length ? publisher : undefined,
+          languages: language.length ? language : undefined,
+          authors: author.length ? author : undefined,
+          ageRatingMax: age,
+          complete,
+          limit,
+          offset,
+        },
+        signal,
+      ),
     [
       scope,
       sort,
@@ -703,7 +706,7 @@ export default function Screen() {
           {seriesList.error ? (
             <LoadError message={seriesList.error} onRetry={seriesList.retry} />
           ) : (
-            seriesList.hasMore && <LoadMore onVisible={seriesList.loadMore} shown={series.length} />
+            seriesList.hasMore && !seriesList.loading && <LoadMore onVisible={seriesList.loadMore} shown={series.length} />
           )}
         </>
       )}

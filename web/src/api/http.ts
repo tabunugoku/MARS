@@ -52,10 +52,6 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-export function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException ? err.name === "AbortError" : err instanceof Error && err.name === "AbortError";
-}
-
 export async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
@@ -89,9 +85,10 @@ export async function request<T>(method: string, path: string, body?: unknown, o
 }
 
 /** GETs one page of a list; X-Total-Count is the length of the whole list. */
-export async function requestPage<T>(path: string): Promise<{ items: T[]; total: number }> {
+export async function requestPage<T>(path: string, signal?: AbortSignal): Promise<{ items: T[]; total: number }> {
   let total: number | undefined;
   const items = await request<T[]>("GET", path, undefined, {
+    signal,
     onHeaders: (h) => {
       const n = Number(h.get("X-Total-Count"));
       if (h.has("X-Total-Count") && Number.isFinite(n)) total = n;

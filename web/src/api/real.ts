@@ -22,24 +22,19 @@ function resetMe() {
   meGen++;
   meInFlight = null;
 }
+function mutMe<T>(p: Promise<T>): Promise<T> {
+  resetMe();
+  return p.finally(resetMe);
+}
 
 export const realApi = {
   // Sign-in (public: a 401 here is a wrong password, not an expired session)
   loginScreen: () => request<LoginScreen>("GET", "/public/login-screen", undefined, { public: true }),
   /** Liveness and the build version (the release tag, or "dev"). */
   health: () => request<Health>("GET", "/healthz", undefined, { public: true }),
-  login: (body: LoginRequest) => {
-    resetMe();
-    return request<User>("POST", "/auth/login", body, { public: true });
-  },
-  setup: (body: SetupRequest) => {
-    resetMe();
-    return request<User>("POST", "/setup", body, { public: true });
-  },
-  logout: () => {
-    resetMe();
-    return request<void>("POST", "/auth/logout", undefined, { public: true });
-  },
+  login: (body: LoginRequest) => mutMe(request<User>("POST", "/auth/login", body, { public: true })),
+  setup: (body: SetupRequest) => mutMe(request<User>("POST", "/setup", body, { public: true })),
+  logout: () => mutMe(request<void>("POST", "/auth/logout", undefined, { public: true })),
 
   // The caller: coalesce concurrent /me requests within the same auth generation.
   me: () => {
@@ -59,14 +54,10 @@ export const realApi = {
       throw err;
     }),
   /** locale "" follows the browser; omitted, the server keeps the stored choice. */
-  updateMe: (name: string, locale?: "" | "ja" | "en") => {
-    resetMe();
-    return request<User>("PATCH", "/me", locale === undefined ? { name } : { name, locale });
-  },
-  changePassword: (currentPassword: string, newPassword: string) => {
-    resetMe();
-    return request<void>("PUT", "/me/password", { currentPassword, newPassword });
-  },
+  updateMe: (name: string, locale?: "" | "ja" | "en") =>
+    mutMe(request<User>("PATCH", "/me", locale === undefined ? { name } : { name, locale })),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    mutMe(request<void>("PUT", "/me/password", { currentPassword, newPassword })),
   apiKeys: () => get<ApiKey[]>("/me/api-keys"),
   createApiKey: (name: string) => request<ApiKeyCreated>("POST", "/me/api-keys", { name }),
   deleteApiKey: (id: string) => request<void>("DELETE", `/me/api-keys/${enc(id)}`),
@@ -87,8 +78,8 @@ export const realApi = {
   /** One page of series (limit/offset) and the count of all that match.
    *  There is deliberately no call for every series at once: a big library
    *  has tens of thousands. */
-  seriesPage: (q: SeriesQuery & { limit: number; offset: number }) =>
-    requestPage<Series>("/series" + query({ ...q })),
+  seriesPage: (q: SeriesQuery & { limit: number; offset: number }, signal?: AbortSignal) =>
+    requestPage<Series>("/series" + query({ ...q }), signal),
   /** Genres of the visible series (the genre filter's options). */
   genres: (libraryId?: string) => get<string[]>("/genres" + query({ libraryId })),
   /** Every filter's options over the visible series (optionally one library). */

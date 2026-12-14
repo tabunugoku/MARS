@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from "react";
 import { toast } from "@yusufceng1z/ding-react";
 import { defineMessages, intlLocale, translate } from "@/i18n";
-import { ApiError, isAbortError } from "./http";
+import { ApiError } from "./http";
 import type { Series } from "./types";
 
 export * from "./types";
@@ -94,7 +94,7 @@ export function useApi<T>(
         setState({ data, loading: false, error: null });
       },
       (err: unknown) => {
-        if (!live || ac.signal.aborted || isAbortError(err)) return;
+        if (!live || ac.signal.aborted) return;
         const message = errorMessage(err);
         if (keepShown) {
           toast.error(message);
@@ -122,8 +122,9 @@ export interface Paged<T> {
 /** Loads a long list a page at a time. A new deps list starts over from the
  *  first page; loadMore() appends the next one (ignored while a page is
  *  loading, after an error, or at the end). total is the server's count, not
- *  items.length. reload() fetches the pages already shown again in one call,
- *  keeping them on screen meanwhile; retry() repeats the call that failed. */
+ *  items.length. reload() refreshes the loaded extent in bounded windows
+ *  (one call up to 1,000 items, sequential 1,000-row chunks beyond), keeping
+ *  them on screen meanwhile; retry() repeats the call that failed. */
 const MAX_PAGE_LIMIT = 1000;
 
 export function usePagedApi<T extends { id: string }>(
@@ -250,7 +251,7 @@ export function usePagedApi<T extends { id: string }>(
     };
 
     run().catch((err: unknown) => {
-      if (g !== gen.current || ac.signal.aborted || isAbortError(err)) return;
+      if (g !== gen.current || ac.signal.aborted) return;
       Object.assign(list.current, { busy: false, failed: req });
       setState((s) => ({ ...s, loading: false, error: errorMessage(err) }));
     });

@@ -146,19 +146,19 @@ export function useLiveEvents(handler: Listener): void {
   useEffect(() => subscribeLive((e) => ref.current(e)), []);
 }
 
+function subscribeUp(onStoreChange: () => void): () => void {
+  const l = () => onStoreChange();
+  upListeners.add(l);
+  return () => {
+    upListeners.delete(l);
+  };
+}
+const getUp = () => up;
+const getServerUp = () => false;
+
 /** Whether the stream is open now. */
 export function useLiveConnected(): boolean {
-  return useSyncExternalStore(
-    (onStoreChange) => {
-      const l = () => onStoreChange();
-      upListeners.add(l);
-      return () => {
-        upListeners.delete(l);
-      };
-    },
-    () => up,
-    () => false,
-  );
+  return useSyncExternalStore(subscribeUp, getUp, getServerUp);
 }
 
 /** Runs reload when match says an event concerns the screen (and after a
