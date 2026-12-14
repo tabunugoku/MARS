@@ -48,6 +48,12 @@ export interface RequestOptions {
   keepalive?: boolean;
   /** Sees the response headers of a successful call. */
   onHeaders?: (headers: Headers) => void;
+  /** Cancels the underlying fetch when aborted. */
+  signal?: AbortSignal;
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException ? err.name === "AbortError" : err instanceof Error && err.name === "AbortError";
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
@@ -55,6 +61,7 @@ export async function request<T>(method: string, path: string, body?: unknown, o
     method,
     credentials: "same-origin",
     keepalive: opts.keepalive,
+    signal: opts.signal,
     headers: {
       "Accept-Language": getLocale(),
       ...(body === undefined ? {} : { "Content-Type": body instanceof Blob ? "application/octet-stream" : "application/json" }),

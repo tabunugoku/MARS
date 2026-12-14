@@ -1,5 +1,5 @@
 import type { IconComponent } from "@/lib/icon-context";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { AnimatePresence } from "motion/react";
 import { ArrowDown, ArrowUp, ChevronLeft, Circle, CircleCheck, ListChecks, ListPlus, MoreHorizontal, Play, Tag } from "@keyline-icons/react";
@@ -129,9 +129,9 @@ export default function Screen() {
 
 function SeriesPage({ id }: { id: string }) {
   const t = useT(m);
-  const { data, error, reload } = useApi(async () => {
+  const { data, error, reload } = useApi(async (signal) => {
     const series = await api.seriesById(id);
-    if (!series) return null;
+    if (!series || signal.aborted) return null;
     const [library, books] = await Promise.all([api.library(series.libraryId), api.booksOfSeries(id)]);
     return { series, library, books };
   }, [id]);
@@ -163,7 +163,12 @@ function SeriesPage({ id }: { id: string }) {
   const [tagsRun, setTagsRun] = useState(0);
 
   // Selection of the books in view, in their displayed order; it ends when the order changes.
-  const shownIds = data ? (order === "asc" ? data.books : [...data.books].reverse()).map((b) => b.id) : [];
+  const booksData = data?.books;
+  const shown = useMemo(
+    () => (!booksData ? [] : order === "asc" ? booksData : [...booksData].reverse()),
+    [booksData, order],
+  );
+  const shownIds = useMemo(() => shown.map((b) => b.id), [shown]);
   const sel = useSelection(shownIds, `${id}|${order}`);
   const selecting = sel.active && tab === 0;
   // After a bulk action the page reloads. A stale `saved` snapshot would hide the new
@@ -298,7 +303,6 @@ function SeriesPage({ id }: { id: string }) {
     ...(isAdmin ? [{ label: t("regenerate"), onSelect: regenerate }] : []),
   ];
 
-  const shown = order === "asc" ? books : [...books].reverse();
   const authors = series.authors.map((a) => t("author", { name: a.name, role: roles[a.role] })).join(t("listSep"));
   const meta: ReactNode[] = [
     authors || null,
@@ -468,6 +472,7 @@ function SeriesPage({ id }: { id: string }) {
         <EditDialog
           key={editRun}
           series={series}
+          books={books}
           open={editOpen}
           onOpenChange={setEditOpen}
           onSaved={(s) => setSaved(s)}

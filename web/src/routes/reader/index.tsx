@@ -506,7 +506,19 @@ function ReaderBody({
               );
             })}
           </motion.div>
-          <Preload urls={[viewIndex + 2, viewIndex + 3].flatMap((i) => views[i]?.pages ?? []).map(url)} />
+          <Preload
+            urls={(() => {
+              const curPages = views[viewIndex]?.pages ?? [];
+              const curPixels = curPages.reduce((sum, p) => {
+                const info = pages[p - 1];
+                return sum + (info ? info.width * info.height : 0);
+              }, 0);
+              // High-resolution spreads already hold many decoded megapixels;
+              // limit invisible lookahead to 1 view beyond the immediate neighbor.
+              const lookahead = curPixels > 6_000_000 ? [viewIndex + 2] : [viewIndex + 2, viewIndex + 3];
+              return lookahead.flatMap((i) => views[i]?.pages ?? []).map(url);
+            })()}
+          />
         </div>
       )}
 
@@ -682,7 +694,7 @@ function Preload({ urls }: { urls: string[] }) {
   return (
     <div className="pointer-events-none absolute size-px overflow-hidden opacity-0" aria-hidden>
       {urls.map((u) => (
-        <img key={u} src={u} alt="" decoding="async" />
+        <img key={u} src={u} alt="" decoding="async" fetchPriority="low" />
       ))}
     </div>
   );

@@ -5,7 +5,7 @@ import { toast } from "@yusufceng1z/ding-react";
 import { AnimatePresence } from "motion/react";
 import { ArrowUpDown, Circle, CircleCheck, FolderPlus, ListChecks, MoreHorizontal, PenLine, Scan, Settings, SlidersHorizontal, X } from "@keyline-icons/react";
 import { api, errorMessage, formatBytes, statusLabel, useApi, usePagedApi, type SeriesSort, type SeriesStatus } from "@/api";
-import { useLiveReload } from "@/api/live";
+import { useLiveEvents, useLiveReload } from "@/api/live";
 import { LoadError } from "@/components/shell/load-error";
 import { SeriesCard } from "@/components/media/cards";
 import { CountUp } from "@/components/media/count-up";
@@ -322,12 +322,26 @@ export default function Screen() {
   const bulk = useBulkRun(afterBulk);
 
   // Scans, analysis and reading elsewhere change what this list shows.
+  // Progress-only events only update series read counts, so skip reloading
+  // facets and library totals unless a library/book event or reconnect occurred.
+  const liveMeta = useRef(false);
+  useLiveEvents((e) => {
+    if (e.type === "reconnect") {
+      liveMeta.current = true;
+    } else if ((e.type === "library" || e.type === "book") && (isAll || e.data.libraryId === libraryId)) {
+      liveMeta.current = true;
+    }
+  });
   useLiveReload(
     () => {
+      const meta = liveMeta.current;
+      liveMeta.current = false;
       seriesList.reload();
-      facets.reload();
-      if (isAll) libs.reload();
-      else one.reload();
+      if (meta) {
+        facets.reload();
+        if (isAll) libs.reload();
+        else one.reload();
+      }
     },
     (e) => e.type !== "task" && (isAll || e.data.libraryId === libraryId),
     { quiet: 1500, maxWait: 8000 },
