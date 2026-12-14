@@ -60,13 +60,20 @@ func NormalizeOneshotDirs(raw []string) ([]string, string) {
 		if s == "" {
 			continue
 		}
-		if filepath.IsAbs(s) || strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\`) || filepath.VolumeName(s) != "" {
+		// Reject absolute paths and Windows drive prefixes portably on all OSes.
+		if filepath.IsAbs(s) || strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\`) ||
+			filepath.VolumeName(s) != "" || (len(s) >= 2 && s[1] == ':' && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z'))) {
 			return nil, entry
 		}
 		s = strings.ReplaceAll(s, `\`, "/")
-		s = strings.Trim(s, "/")
-		cleaned := path.Clean(s)
-		if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/../") {
+		// Reject raw "." or ".." path segments before cleaning (e.g. "a/../b").
+		for _, seg := range strings.Split(strings.Trim(s, "/"), "/") {
+			if seg == "." || seg == ".." {
+				return nil, entry
+			}
+		}
+		cleaned := path.Clean(strings.Trim(s, "/"))
+		if cleaned == "" || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 			return nil, entry
 		}
 		if _, ok := seen[cleaned]; !ok {
@@ -118,9 +125,10 @@ func Skip(rel string, isDir bool, exclude []string) bool {
 // Scope is nil for a listing of the whole library. For a WalkScope listing it
 // holds the cleaned scope entries: Sync leaves rows outside them alone.
 type Listing struct {
-	Series     []FoundSeries
-	Unreadable []string
-	Scope      []string
+	Series          []FoundSeries
+	Unreadable      []string
+	Scope           []string
+	RootGroupScoped bool // true when WalkScopeWithOptions refreshed all root-level files for the grouped root series
 }
 
 // ErrNoScope is what WalkScope returns when no entry of its scope is usable
@@ -185,7 +193,8 @@ func WalkScope(ctx context.Context, root string, exclude, scope []string) (Listi
 // WalkScopeWithOptions is WalkScope with per-library oneshot grouping options.
 func WalkScopeWithOptions(ctx context.Context, root string, exclude, scope []string, opts Options) (Listing, error) {
 	root = ResolveRoot(root)
-	if _, err := os.ReadDir(root); err != nil {
+	rootEntries, err := os.ReadDir(root)
+	if err != nil {
 		return Listing{}, err
 	}
 	var names []string
@@ -199,6 +208,7 @@ func WalkScopeWithOptions(ctx context.Context, root string, exclude, scope []str
 
 	w := newWalker(root, exclude, opts)
 	var clean []string
+	scanRootFiles := false
 	for _, e := range names {
 		full := filepath.Join(root, filepath.FromSlash(e))
 		info, err := os.Lstat(full)
@@ -206,6 +216,9 @@ func WalkScopeWithOptions(ctx context.Context, root string, exclude, scope []str
 		case errors.Is(err, fs.ErrNotExist):
 			if !Skip(e, false, exclude) {
 				clean = append(clean, e) // gone: its rows are trashed
+				if !opts.RootOneshots {
+					scanRootFiles = true
+				}
 			}
 			continue
 		case err != nil:
@@ -217,8 +230,50 @@ func WalkScopeWithOptions(ctx context.Context, root string, exclude, scope []str
 			continue
 		}
 		clean = append(clean, e)
+		if info.IsDir() {
+			if err := w.walk(ctx, full); err != nil {
+				return Listing{}, err
+			}
+			continue
+		}
+		if !opts.RootOneshots {
+			// Refresh all root-level files together so the grouped root series
+			// keeps accurate positional numbering and retires when empty.
+			scanRootFiles = true
+			continue
+		}
 		if err := w.walk(ctx, full); err != nil {
 			return Listing{}, err
+		}
+	}
+	if scanRootFiles {
+		for _, de := range rootEntries {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return Listing{}, ctxErr
+			}
+			if de.IsDir() || !de.Type().IsRegular() {
+				continue
+			}
+			name := de.Name()
+			if Skip(name, false, exclude) {
+				continue
+			}
+			f, ok := archive.FormatOf(name)
+			if !ok {
+				continue
+			}
+			info, ierr := de.Info()
+			if ierr != nil {
+				w.unreadable = append(w.unreadable, name)
+				continue
+			}
+			b := FoundBook{Rel: name, Format: f, Size: info.Size(), MTime: info.ModTime().UTC()}
+			s := w.byDir[""]
+			if s == nil {
+				s = &FoundSeries{Dir: ""}
+				w.byDir[""] = s
+			}
+			s.Books = append(s.Books, b)
 		}
 	}
 	if len(clean) == 0 {
@@ -226,6 +281,7 @@ func WalkScopeWithOptions(ctx context.Context, root string, exclude, scope []str
 	}
 	l := w.listing()
 	l.Scope = clean
+	l.RootGroupScoped = scanRootFiles
 	return l, nil
 }
 

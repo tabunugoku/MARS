@@ -194,10 +194,7 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 				continue
 			}
 			bk.seen = true
-			// A scoped walk of a root-grouped series only sees the dirty root
-			// files, not every file in the root, so skip positional renumbering.
-			partialRootGroup := fs.Dir == "" && fs.Oneshot == "" && len(listing.Scope) > 0
-			if !partialRootGroup && bk.source == "position" && bk.number != float64(i+1) {
+			if bk.source == "position" && bk.number != float64(i+1) {
 				// Checked again in SQL: an edit may have locked the number
 				// since the rows were read.
 				if err := exec(`UPDATE books SET number = ?, number_sort = ? WHERE id = ? AND number_source = 'position'
@@ -234,11 +231,29 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 		}
 	}
 	for _, s := range series {
-		if !s.seen && !s.deleted && !unreachable(SeriesPath(s.dir, s.oneshot)) {
-			if err := exec(`UPDATE series SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, ts, s.id); err != nil {
+		sp := SeriesPath(s.dir, s.oneshot)
+		inScope := !(s.dir == "" && s.oneshot == "" && len(listing.Scope) > 0 && !listing.RootGroupScoped)
+		if s.dir == "" && s.oneshot == "" && listing.RootGroupScoped {
+			inScope = true
+		} else if !(s.dir == "" && s.oneshot == "") {
+			inScope = !unreachable(sp)
+		}
+		if !s.seen && !s.deleted && inScope {
+			// Guard against trashing a series that still has any live child book
+			// (e.g. an unreadable file whose stat failed), which would otherwise
+			// cascade-delete live books and reading progress on Empty Trash.
+			res, err := b.Exec(ctx, `UPDATE series SET deleted_at = ?
+				WHERE id = ? AND deleted_at IS NULL
+				  AND NOT EXISTS (SELECT 1 FROM books bk WHERE bk.series_id = series.id AND bk.deleted_at IS NULL)`, ts, s.id)
+			if err != nil {
 				return st, err
 			}
-			st.SeriesRemoved++
+			if err := b.Step(ctx); err != nil {
+				return st, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				st.SeriesRemoved++
+			}
 		}
 	}
 

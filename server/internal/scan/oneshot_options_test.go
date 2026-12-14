@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -20,7 +21,7 @@ func TestNormalizeOneshotDirs(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 
-	for _, invalid := range []string{"/abs", `\abs`, ".", "..", "../escape", "a/../../escape"} {
+	for _, invalid := range []string{"/abs", `\abs`, ".", "..", "../escape", "a/../b", "a/../../escape", `C:\comics`, "D:/manga"} {
 		if _, bad := NormalizeOneshotDirs([]string{invalid}); bad == "" {
 			t.Errorf("expected %q to be rejected", invalid)
 		}
@@ -112,5 +113,124 @@ func TestOneshotOptionsAndSeriesMigration(t *testing.T) {
 	}
 	if gotShort2ID != short2ID || gotShort2Status != "ready" || gotShort2Dir != "_oneshots/authorA" || gotShort2Oneshot != "" {
 		t.Fatalf("short2 after toggle = (%q, %q, %q, %q), want (%q, ready, _oneshots/authorA, '')", gotShort2ID, gotShort2Status, gotShort2Dir, gotShort2Oneshot, short2ID)
+	}
+}
+
+func TestRootGroupUnreadableMemberNotTrashed(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	write(t, root, "Only.cbz", "x")
+
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Exec(`INSERT INTO libraries (id, name, root, kind, created_at) VALUES ('L', 'MyManga', ?, 'manga', '')`, root); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := WalkWithOptions(ctx, root, nil, Options{RootOneshots: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(ctx, d, "L", "manga", found, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a full scan where the sole root file failed to stat (unreadable):
+	// both the book AND its parent root-grouped series must remain live so
+	// Empty Trash cannot cascade-delete the book.
+	unreadableListing := Listing{Series: nil, Unreadable: []string{"Only.cbz"}}
+	st, err := Sync(ctx, d, "L", "manga", unreadableListing, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.BooksRemoved != 0 || st.SeriesRemoved != 0 {
+		t.Fatalf("unreadable root book caused removal: %+v", st)
+	}
+	if n := count(t, d, `SELECT count(*) FROM series WHERE library_id = 'L' AND deleted_at IS NULL`); n != 1 {
+		t.Fatalf("live series = %d, want 1", n)
+	}
+}
+
+func TestScopedWalkRootGroupPositionsAndLastDelete(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	write(t, root, "Alpha.cbz", "a")
+	write(t, root, "Beta.cbz", "b")
+
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Exec(`INSERT INTO libraries (id, name, root, kind, created_at) VALUES ('L', 'MyManga', ?, 'manga', '')`, root); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := Options{RootOneshots: false}
+	found, err := WalkWithOptions(ctx, root, nil, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(ctx, d, "L", "manga", found, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Watcher reports only newly added Gamma.cbz: positional numbers must be 1, 2, 3 (no duplicate 1).
+	write(t, root, "Gamma.cbz", "c")
+	scopedAdd, err := WalkScopeWithOptions(ctx, root, nil, []string{"Gamma.cbz"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(ctx, d, "L", "manga", scopedAdd, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for wantPath, wantNum := range map[string]float64{"Alpha.cbz": 1, "Beta.cbz": 2, "Gamma.cbz": 3} {
+		var got float64
+		if err := d.QueryRow(`SELECT number FROM books WHERE path = ? AND deleted_at IS NULL`, wantPath).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", wantPath, err)
+		}
+		if got != wantNum {
+			t.Fatalf("%s number = %v, want %v", wantPath, got, wantNum)
+		}
+	}
+
+	// Delete Alpha and Beta via scoped scan: Gamma survives, root series stays live and renumbers Gamma to 1.
+	if err := os.Remove(filepath.Join(root, "Alpha.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "Beta.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	scopedDel, err := WalkScopeWithOptions(ctx, root, nil, []string{"Alpha.cbz", "Beta.cbz"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(ctx, d, "L", "manga", scopedDel, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, d, `SELECT count(*) FROM series WHERE library_id = 'L' AND deleted_at IS NULL`); n != 1 {
+		t.Fatalf("live series with sibling remaining = %d, want 1", n)
+	}
+
+	// Delete the last root book via scoped scan: root series must be retired immediately.
+	if err := os.Remove(filepath.Join(root, "Gamma.cbz")); err != nil {
+		t.Fatal(err)
+	}
+	scopedLast, err := WalkScopeWithOptions(ctx, root, nil, []string{"Gamma.cbz"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := Sync(ctx, d, "L", "manga", scopedLast, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.BooksRemoved != 1 || st.SeriesRemoved != 1 {
+		t.Fatalf("last root delete stats = %+v, want BooksRemoved=1 SeriesRemoved=1", st)
+	}
+	if n := count(t, d, `SELECT count(*) FROM series WHERE library_id = 'L' AND deleted_at IS NULL`); n != 0 {
+		t.Fatalf("live series after last root delete = %d, want 0", n)
 	}
 }
