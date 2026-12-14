@@ -436,9 +436,12 @@ func (s *server) komgaSeriesBooks(w http.ResponseWriter, r *http.Request) {
 // komgaLibraryWhere is the library_id condition on books b, with its
 // arguments (none when no library is named).
 func komgaLibraryWhere(q url.Values) (string, []any) {
-	libs := komgaValues(q["library_id"])
+	libs := dedupStrings(komgaValues(q["library_id"]))
 	if len(libs) == 0 {
 		return "", nil
+	}
+	if len(libs) == 1 {
+		return ` AND b.library_id = ?`, []any{libs[0]}
 	}
 	args := make([]any, len(libs))
 	for i, l := range libs {
@@ -533,15 +536,13 @@ func (s *server) komgaBookList(w http.ResponseWriter, r *http.Request) {
 	var where string
 	var args []any
 	if v := strings.TrimSpace(q.Get("search")); v != "" {
-		where += ` AND b.id IN (SELECT ref FROM search_index WHERE kind = 'book' AND text LIKE ? ESCAPE '\')`
-		args = append(args, likePattern(v))
+		sub, arg := searchIndexClause("book", v)
+		where += ` AND b.id IN (` + sub + `)`
+		args = append(args, arg)
 	}
-	if libs := komgaValues(q["library_id"]); len(libs) > 0 {
-		where += ` AND b.library_id IN (` + placeholders(len(libs)) + `)`
-		for _, l := range libs {
-			args = append(args, l)
-		}
-	}
+	lw, la := komgaLibraryWhere(q)
+	where += lw
+	args = append(args, la...)
 	where += komgaReadWhere(komgaReadStates(q["read_status"]))
 	mw, margs := komgaMediaFilter(q)
 	where += mw

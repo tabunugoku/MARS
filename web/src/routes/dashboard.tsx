@@ -65,8 +65,8 @@ const ymd = (iso: string) => {
 export default function Screen() {
   const t = useT(m);
   const { data, reload } = useApi(
-    async () => {
-      const d = await api.dashboard();
+    async (signal) => {
+      const d = await api.dashboard(undefined, signal);
       return {
         keep: d.keepReading,
         deck: d.onDeck,

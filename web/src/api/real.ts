@@ -11,8 +11,8 @@ import type {
 import type { GlobalReaderPrefs, ReaderPrefs, ReaderProfile } from "./reader-prefs";
 
 const enc = encodeURIComponent;
-const get = <T,>(path: string) => request<T>("GET", path);
-const byId = <T,>(path: string) => request<T | null>("GET", path, undefined, { nullOn404: true });
+const get = <T,>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal ? { signal } : undefined);
+const byId = <T,>(path: string, signal?: AbortSignal) => request<T | null>("GET", path, undefined, { nullOn404: true, signal });
 
 const notNull = <T,>(xs: (T | null)[]) => xs.filter((x): x is T => x !== null);
 
@@ -63,8 +63,8 @@ export const realApi = {
   deleteApiKey: (id: string) => request<void>("DELETE", `/me/api-keys/${enc(id)}`),
 
   // Libraries
-  libraries: () => get<Library[]>("/libraries"),
-  library: (id: string) => byId<Library>(`/libraries/${enc(id)}`),
+  libraries: (signal?: AbortSignal) => get<Library[]>("/libraries", signal),
+  library: (id: string, signal?: AbortSignal) => byId<Library>(`/libraries/${enc(id)}`, signal),
   createLibrary: (body: LibraryCreate) => request<Library>("POST", "/libraries", body),
   updateLibrary: (id: string, body: LibraryUpdate) => request<Library>("PATCH", `/libraries/${enc(id)}`, body),
   deleteLibrary: (id: string) => request<void>("DELETE", `/libraries/${enc(id)}`),
@@ -81,9 +81,9 @@ export const realApi = {
   seriesPage: (q: SeriesQuery & { limit: number; offset: number }, signal?: AbortSignal) =>
     requestPage<Series>("/series" + query({ ...q }), signal),
   /** Genres of the visible series (the genre filter's options). */
-  genres: (libraryId?: string) => get<string[]>("/genres" + query({ libraryId })),
+  genres: (libraryId?: string, signal?: AbortSignal) => get<string[]>("/genres" + query({ libraryId }), signal),
   /** Every filter's options over the visible series (optionally one library). */
-  seriesFacets: (libraryId?: string) => get<SeriesFacets>("/series/facets" + query({ libraryId })),
+  seriesFacets: (libraryId?: string, signal?: AbortSignal) => get<SeriesFacets>("/series/facets" + query({ libraryId }), signal),
   /** Same changes on many series, one transaction; changed fields lock (admin). */
   bulkUpdateSeries: (body: SeriesBulkUpdate) => request<BulkResult>("POST", "/series/bulk", body),
   /** Add or remove tags on many books, one transaction (admin). */
@@ -98,17 +98,17 @@ export const realApi = {
   deleteSeriesThumbnail: (id: string) => request<Series>("DELETE", `/series/${enc(id)}/thumbnail`),
   /** Replace the book's thumbnail with an image file (admin). */
   uploadBookThumbnail: (id: string, file: Blob) => request<Book>("PUT", `/books/${enc(id)}/thumbnail`, file),
-  seriesById: (id: string) => byId<Series>(`/series/${enc(id)}`),
+  seriesById: (id: string, signal?: AbortSignal) => byId<Series>(`/series/${enc(id)}`, signal),
   seriesByIds: async (ids: string[]) => notNull(await Promise.all(ids.map((id) => realApi.seriesById(id)))),
   updateSeries: (id: string, changes: SeriesUpdate) => request<Series>("PATCH", `/series/${enc(id)}`, changes),
   markSeriesRead: (id: string, completed: boolean) =>
     request<void>("PUT", `/series/${enc(id)}/read-progress`, { completed }),
-  booksOfSeries: (seriesId: string) => get<Book[]>(`/series/${enc(seriesId)}/books`),
-  book: (id: string) => byId<Book>(`/books/${enc(id)}`),
+  booksOfSeries: (seriesId: string, signal?: AbortSignal) => get<Book[]>(`/series/${enc(seriesId)}/books`, signal),
+  book: (id: string, signal?: AbortSignal) => byId<Book>(`/books/${enc(id)}`, signal),
   booksByIds: async (ids: string[]) => notNull(await Promise.all(ids.map((id) => realApi.book(id)))),
   updateBook: (id: string, changes: BookUpdate) => request<Book>("PATCH", `/books/${enc(id)}`, changes),
-  adjacentBooks: (id: string) => get<AdjacentBooks>(`/books/${enc(id)}/adjacent`),
-  pages: (bookId: string) => get<Page[]>(`/books/${enc(bookId)}/pages`),
+  adjacentBooks: (id: string, signal?: AbortSignal) => get<AdjacentBooks>(`/books/${enc(id)}/adjacent`, signal),
+  pages: (bookId: string, signal?: AbortSignal) => get<Page[]>(`/books/${enc(bookId)}/pages`, signal),
   /** writer + seq order writes from one reader: the server ignores a write
    *  older than the last one it stored from the same writer. */
   setProgress: (bookId: string, page: number, completed?: boolean, opts: { keepalive?: boolean; writer?: string; seq?: number } = {}) =>
@@ -119,8 +119,8 @@ export const realApi = {
   setBookCover: (bookId: string, page: number) => request<Book>("PUT", `/books/${enc(bookId)}/cover`, { page }),
   regenerateSeriesThumbnails: (seriesId: string) => request<Task>("POST", `/series/${enc(seriesId)}/regenerate-thumbnails`),
 
-  dashboard: (libraryId?: string) => get<Dashboard>("/dashboard" + query({ libraryId })),
-  search: (q: string) => get<SearchResult>("/search" + query({ q: q.trim() })),
+  dashboard: (libraryId?: string, signal?: AbortSignal) => get<Dashboard>("/dashboard" + query({ libraryId }), signal),
+  search: (q: string, signal?: AbortSignal) => get<SearchResult>("/search" + query({ q: q.trim() }), signal),
 
   // Collections and read lists
   collections: () => get<Collection[]>("/collections"),

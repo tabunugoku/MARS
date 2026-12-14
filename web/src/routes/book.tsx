@@ -170,9 +170,13 @@ function BookPage({ id }: { id: string }) {
   const t = useT(m);
   const navigate = useNavigate();
   const { data, error, reload } = useApi(async (signal) => {
-    const book = await api.book(id);
+    const book = await api.book(id, signal);
     if (!book || signal.aborted) return null;
-    const [series, adjacent, pages] = await Promise.all([api.seriesById(book.seriesId), api.adjacentBooks(id), api.pages(id).catch(() => [])]);
+    const [series, adjacent, pages] = await Promise.all([
+      api.seriesById(book.seriesId, signal),
+      api.adjacentBooks(id, signal),
+      api.pages(id, signal).catch(() => []),
+    ]);
     return { book, series, adjacent, pages };
   }, [id]);
   // Analysis or a new cover of this book, and reading on another tab or device.
