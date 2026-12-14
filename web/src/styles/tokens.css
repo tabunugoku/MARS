@@ -109,10 +109,22 @@ body { -webkit-font-smoothing: antialiased; }
   }
 }
 
-/* Horizontal shelves: hide the scrollbar, keep the scroll. */
-.shelf-scroll { scrollbar-width: none; scroll-snap-type: x proximity; }
+/* Horizontal shelves: hide the scrollbar and keep vertical swipes free on
+   touch screens. overflow-y: hidden prevents the shelf from becoming a nested
+   vertical scroll container (CSS computes overflow-y: auto alongside
+   overflow-x: auto), and snap is limited to fine pointers so touch flicks
+   glide without braking mid-scroll. */
+.shelf-scroll {
+  scrollbar-width: none;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
 .shelf-scroll::-webkit-scrollbar { display: none; }
-.shelf-scroll > * { scroll-snap-align: start; }
+@media (pointer: fine) {
+  .shelf-scroll { scroll-snap-type: x proximity; }
+  .shelf-scroll > * { scroll-snap-align: start; }
+}
 
 /* Loading: a screentone field whose dots brighten in a travelling band,
    instead of a shimmer sweep. The band is an alpha mask over a second dot

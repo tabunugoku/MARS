@@ -10,6 +10,8 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { MenuItem } from "@/components/ui/menu-item";
 import { SidebarUserFooter } from "@/components/sidebar-app/user-footer";
@@ -197,6 +199,7 @@ export function AppSidebar() {
   const searchForm = useRef<HTMLFormElement>(null);
   useSlashToSearch(searchForm);
   const { theme, toggle } = useTheme();
+  const { isPeeking } = useSidebar();
   const { data: libs, reload: reloadLibs } = useApi(() => api.libraries(), []);
   const { data: me } = useApi(() => api.me(), []);
   const t = useT(m);
@@ -211,10 +214,25 @@ export function AppSidebar() {
   return (
     <Sidebar variant="inset">
       <SidebarHeader className="pl-4">
-        <Link to="/" className="flex h-9 items-center gap-2 px-2" aria-label={t("homeLabel")}>
-          <AppMark size={28} className="-ml-1" />
-          <Wordmark height={17} />
-        </Link>
+        <div className="relative flex h-9 items-center">
+          {/* While the collapsed sidebar is hover-peeking, it covers the
+              topbar's SidebarTrigger. Cross-fade a trigger into the leading
+              slot (matching SidebarWorkspaceHeader) so clicking pins it open. */}
+          <SidebarTrigger
+            size="icon-compact"
+            aria-hidden={!isPeeking || undefined}
+            tabIndex={isPeeking ? undefined : -1}
+            className={`absolute left-1 top-1/2 z-20 -translate-y-1/2 [&>span:first-child]:hidden [&_svg]:size-4 transition-opacity duration-80 ${
+              isPeeking ? "opacity-100" : "pointer-events-none opacity-0"
+            }`}
+          />
+          <Link to="/" className="flex h-9 items-center gap-2 px-2" aria-label={t("homeLabel")}>
+            <span className={`transition-opacity duration-80 ${isPeeking ? "opacity-0" : "opacity-100"}`}>
+              <AppMark size={28} className="-ml-1" />
+            </span>
+            <Wordmark height={17} />
+          </Link>
+        </div>
         <form
           ref={searchForm}
           onSubmit={(e) => {
