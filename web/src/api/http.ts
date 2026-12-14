@@ -48,6 +48,8 @@ export interface RequestOptions {
   keepalive?: boolean;
   /** Sees the response headers of a successful call. */
   onHeaders?: (headers: Headers) => void;
+  /** Cancels the underlying fetch when aborted. */
+  signal?: AbortSignal;
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
@@ -55,6 +57,7 @@ export async function request<T>(method: string, path: string, body?: unknown, o
     method,
     credentials: "same-origin",
     keepalive: opts.keepalive,
+    signal: opts.signal,
     headers: {
       "Accept-Language": getLocale(),
       ...(body === undefined ? {} : { "Content-Type": body instanceof Blob ? "application/octet-stream" : "application/json" }),
@@ -82,9 +85,10 @@ export async function request<T>(method: string, path: string, body?: unknown, o
 }
 
 /** GETs one page of a list; X-Total-Count is the length of the whole list. */
-export async function requestPage<T>(path: string): Promise<{ items: T[]; total: number }> {
+export async function requestPage<T>(path: string, signal?: AbortSignal): Promise<{ items: T[]; total: number }> {
   let total: number | undefined;
   const items = await request<T[]>("GET", path, undefined, {
+    signal,
     onHeaders: (h) => {
       const n = Number(h.get("X-Total-Count"));
       if (h.has("X-Total-Count") && Number.isFinite(n)) total = n;

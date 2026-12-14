@@ -3,7 +3,7 @@
 // leaves (or the tab has been hidden for a while). Import it only from
 // screens (lazy chunks), never from the shell, so the initial bundle stays
 // as it is.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { getLocale, subscribeLocale } from "@/i18n";
 import { queueCoverBump, retryCovers } from "@/lib/cover-retry";
 import type { components } from "./schema";
@@ -146,17 +146,19 @@ export function useLiveEvents(handler: Listener): void {
   useEffect(() => subscribeLive((e) => ref.current(e)), []);
 }
 
+function subscribeUp(onStoreChange: () => void): () => void {
+  const l = () => onStoreChange();
+  upListeners.add(l);
+  return () => {
+    upListeners.delete(l);
+  };
+}
+const getUp = () => up;
+const getServerUp = () => false;
+
 /** Whether the stream is open now. */
 export function useLiveConnected(): boolean {
-  const [v, setV] = useState(up);
-  useEffect(() => {
-    upListeners.add(setV);
-    setV(up);
-    return () => {
-      upListeners.delete(setV);
-    };
-  }, []);
-  return v;
+  return useSyncExternalStore(subscribeUp, getUp, getServerUp);
 }
 
 /** Runs reload when match says an event concerns the screen (and after a
@@ -170,15 +172,22 @@ export function useLiveReload(
 ): void {
   const reloadRef = useRef(reload);
   const matchRef = useRef(match);
+  const laterRef = useRef<((() => void) & { cancel: () => void }) | null>(null);
   useEffect(() => {
     reloadRef.current = reload;
     matchRef.current = match;
   });
-  const [later] = useState(() => debounce(() => reloadRef.current(), quiet, maxWait));
-  useEffect(() => later.cancel, [later]);
+  useEffect(() => {
+    const d = debounce(() => reloadRef.current(), quiet, maxWait);
+    laterRef.current = d;
+    return () => {
+      d.cancel();
+      if (laterRef.current === d) laterRef.current = null;
+    };
+  }, [quiet, maxWait]);
   useLiveEvents((e) => {
     if (e.type === "open") return;
-    if (e.type === "reconnect" || matchRef.current(e)) later();
+    if (e.type === "reconnect" || matchRef.current(e)) laterRef.current?.();
   });
 }
 
@@ -199,5 +208,10 @@ export function debounce(fn: () => void, quiet: number, maxWait: number): (() =>
       Math.max(0, Math.min(quiet, first + maxWait - now)),
     );
   };
-  return Object.assign(call, { cancel: () => clearTimeout(t) });
+  return Object.assign(call, {
+    cancel: () => {
+      clearTimeout(t);
+      first = t = undefined;
+    },
+  });
 }

@@ -64,7 +64,7 @@ export function errorMessage(err: unknown): string {
  *  open dialog or a draft. A failed reload with no data yet, and any failed
  *  load for new deps, sets error as before. */
 export function useApi<T>(
-  fn: () => Promise<T>,
+  fn: (signal: AbortSignal) => Promise<T>,
   deps: DependencyList,
 ): { data: T | undefined; loading: boolean; error: string | null; reload: () => void } {
   const [state, setState] = useState<{ data: T | undefined; loading: boolean; error: string | null }>({
@@ -79,6 +79,7 @@ export function useApi<T>(
   const shown = useRef<T | undefined>(undefined);
   useEffect(() => {
     let live = true;
+    const ac = new AbortController();
     const prev = last.current;
     const sameDeps = prev.deps.length === deps.length && prev.deps.every((d, i) => Object.is(d, deps[i]));
     const isReload = tick !== prev.tick && sameDeps;
@@ -86,14 +87,14 @@ export function useApi<T>(
     last.current = { tick, deps };
     if (!isReload) shown.current = undefined;
     setState((s) => (isReload ? { ...s, loading: true } : { data: undefined, loading: true, error: null }));
-    fn().then(
+    fn(ac.signal).then(
       (data) => {
-        if (!live) return;
+        if (!live || ac.signal.aborted) return;
         shown.current = data;
         setState({ data, loading: false, error: null });
       },
       (err: unknown) => {
-        if (!live) return;
+        if (!live || ac.signal.aborted) return;
         const message = errorMessage(err);
         if (keepShown) {
           toast.error(message);
@@ -105,6 +106,7 @@ export function useApi<T>(
     );
     return () => {
       live = false;
+      ac.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
@@ -120,10 +122,13 @@ export interface Paged<T> {
 /** Loads a long list a page at a time. A new deps list starts over from the
  *  first page; loadMore() appends the next one (ignored while a page is
  *  loading, after an error, or at the end). total is the server's count, not
- *  items.length. reload() fetches the pages already shown again in one call,
- *  keeping them on screen meanwhile; retry() repeats the call that failed. */
+ *  items.length. reload() refreshes the loaded extent in bounded windows
+ *  (one call up to 1,000 items, sequential 1,000-row chunks beyond), keeping
+ *  them on screen meanwhile; retry() repeats the call that failed. */
+const MAX_PAGE_LIMIT = 1000;
+
 export function usePagedApi<T extends { id: string }>(
-  fetchPage: (offset: number, limit: number) => Promise<Paged<T>>,
+  fetchPage: (offset: number, limit: number, signal?: AbortSignal) => Promise<Paged<T>>,
   deps: DependencyList,
   pageSize = 60,
 ): {
@@ -157,6 +162,7 @@ export function usePagedApi<T extends { id: string }>(
   // for the same rows again forever. failed keeps the request to repeat.
   const empty = () => ({
     items: undefined as T[] | undefined,
+    seen: new Set<string>(),
     total: 0,
     next: 0,
     end: false,
@@ -165,38 +171,96 @@ export function usePagedApi<T extends { id: string }>(
   });
   const list = useRef(empty());
   const gen = useRef(0);
+  const acRef = useRef<AbortController | null>(null);
 
   const load = useCallback((req: Req): void => {
     const g = gen.current;
+    acRef.current?.abort();
+    const ac = new AbortController();
+    acRef.current = ac;
     Object.assign(list.current, { busy: true, failed: null });
     setState((s) => ({ ...s, loading: true, error: null }));
-    fetchRef.current(req.offset, req.limit).then(
-      (page) => {
-        if (g !== gen.current) return;
-        let items = page.items;
-        const prev = list.current.items;
-        let added = items.length;
-        if (!req.replace && prev) {
-          // Offsets shift when series come and go between pages: keep the first copy.
-          const seen = new Set(prev.map((x) => x.id));
-          const fresh = page.items.filter((x) => !seen.has(x.id));
-          added = fresh.length;
-          items = [...prev, ...fresh];
+
+    const run = async () => {
+      // A deep reload past the server's 1000-row cap fetches sequential chunks
+      // so scrolling past 1000 items is never truncated on a live refresh.
+      if (req.replace && req.limit > MAX_PAGE_LIMIT) {
+        const items: T[] = [];
+        const seen = new Set<string>();
+        let offset = req.offset;
+        let total = 0;
+        let end = false;
+        while (offset < req.offset + req.limit) {
+          const chunkLimit = Math.min(MAX_PAGE_LIMIT, req.offset + req.limit - offset);
+          const page = await fetchRef.current(offset, chunkLimit, ac.signal);
+          if (g !== gen.current || ac.signal.aborted) return;
+          total = page.total;
+          for (const x of page.items) {
+            if (!seen.has(x.id)) {
+              seen.add(x.id);
+              items.push(x);
+            }
+          }
+          offset += page.items.length;
+          if (page.items.length === 0 || offset >= total) {
+            end = true;
+            break;
+          }
         }
-        const next = req.offset + page.items.length;
-        const end = page.items.length === 0 || next >= page.total;
-        list.current = { items, total: page.total, next, end, busy: false, failed: null };
-        setState({ items, total: page.total, loading: false, error: null, hasMore: !end });
-        // A page of nothing but repeats changes nothing on screen, so the
-        // scroll sentinel would not fire again: fetch the next one now.
-        if (!req.replace && added === 0 && !end) load({ offset: next, limit: req.limit, replace: false });
-      },
-      (err: unknown) => {
-        if (g !== gen.current) return;
-        Object.assign(list.current, { busy: false, failed: req });
-        setState((s) => ({ ...s, loading: false, error: errorMessage(err) }));
-      },
-    );
+        list.current = { items, seen, total, next: offset, end, busy: false, failed: null };
+        setState({ items, total, loading: false, error: null, hasMore: !end });
+        return;
+      }
+
+      const page = await fetchRef.current(req.offset, req.limit, ac.signal);
+      if (g !== gen.current || ac.signal.aborted) return;
+      let items: T[];
+      let seen: Set<string>;
+      let added: number;
+      const prev = list.current.items;
+      if (!req.replace && prev) {
+        // Offsets shift when series come and go between pages: keep the first copy.
+        seen = list.current.seen;
+        const fresh: T[] = [];
+        for (const x of page.items) {
+          if (!seen.has(x.id)) {
+            seen.add(x.id);
+            fresh.push(x);
+          }
+        }
+        added = fresh.length;
+        items = [...prev, ...fresh];
+      } else {
+        seen = new Set<string>();
+        items = [];
+        for (const x of page.items) {
+          if (!seen.has(x.id)) {
+            seen.add(x.id);
+            items.push(x);
+          }
+        }
+        added = items.length;
+      }
+      const next = req.offset + page.items.length;
+      const end = page.items.length === 0 || next >= page.total;
+      list.current = { items, seen, total: page.total, next, end, busy: false, failed: null };
+      setState({ items, total: page.total, loading: false, error: null, hasMore: !end });
+      // A page of nothing but repeats changes nothing on screen, so the
+      // scroll sentinel would not fire again: fetch the next one now.
+      if (!req.replace && added === 0 && !end) load({ offset: next, limit: req.limit, replace: false });
+    };
+
+    run().catch((err: unknown) => {
+      if (g !== gen.current || ac.signal.aborted) return;
+      Object.assign(list.current, { busy: false, failed: req });
+      setState((s) => ({ ...s, loading: false, error: errorMessage(err) }));
+    });
+  }, []);
+
+  const abort = useCallback(() => {
+    gen.current++;
+    acRef.current?.abort();
+    acRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -204,6 +268,7 @@ export function usePagedApi<T extends { id: string }>(
     list.current = empty();
     setState({ items: undefined, total: 0, loading: true, error: null, hasMore: false });
     load({ offset: 0, limit: pageSize, replace: true });
+    return abort;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, pageSize]);
 
@@ -215,7 +280,7 @@ export function usePagedApi<T extends { id: string }>(
   const reload = () => {
     gen.current++;
     const n = list.current.items?.length ?? 0;
-    load({ offset: 0, limit: Math.min(Math.max(n, pageSize), 1000), replace: true });
+    load({ offset: 0, limit: Math.max(n, pageSize), replace: true });
   };
   // Repeat exactly what failed: a failed reload stays a reload, so its
   // answer replaces the stale list instead of being appended to it.
@@ -231,7 +296,10 @@ export function usePagedApi<T extends { id: string }>(
 export const formatBytes = (n: number) => {
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
-  while (n >= 1024 && i < u.length - 1) (n /= 1024), i++;
+  while (n >= 1024 && i < u.length - 1) {
+    n /= 1024;
+    i++;
+  }
   return `${n.toFixed(i > 1 ? 1 : 0)} ${u[i]}`;
 };
 export const formatDate = (iso: string) =>

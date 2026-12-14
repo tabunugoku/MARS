@@ -6,8 +6,8 @@ import {
   api,
   errorMessage,
   statusLabel,
-  useApi,
   type Author,
+  type Book,
   type ReadingDirection,
   type Series,
   type SeriesStatus,
@@ -281,11 +281,13 @@ function changesOf(form: Form, s: Series, locked: string[]): SeriesUpdate {
  *  changed fields; the saved series goes back to the parent through onSaved. */
 export function EditDialog({
   series,
+  books,
   open,
   onOpenChange,
   onSaved,
 }: {
   series: Series;
+  books: Book[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: (series: Series) => void;
@@ -468,6 +470,7 @@ export function EditDialog({
           <TabsPanel index={3} selectedIndex={tab} idPrefix="meta" className="grid gap-4">
             <CoverSection
               series={series}
+              books={books}
               coverRev={coverRev}
               coverBookId={form.coverBookId}
               onCoverBook={(id) => set("coverBookId", id)}
@@ -497,19 +500,20 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
  *  image. Upload and delete save at once (not with the other fields). */
 function CoverSection({
   series,
+  books,
   coverRev,
   coverBookId,
   onCoverBook,
   onSeries,
 }: {
   series: Series;
+  books: Book[];
   coverRev: number;
   coverBookId: string | null;
   onCoverBook: (id: string | null) => void;
   onSeries: (s: Series) => void;
 }) {
   const t = useT(m);
-  const books = useApi(() => api.booksOfSeries(series.id), [series.id]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [working, setWorking] = useState(false);
 
@@ -595,21 +599,19 @@ function CoverSection({
         <Select
           value={coverBookId ?? FIRST_BOOK}
           onValueChange={(v) => onCoverBook(v === FIRST_BOOK ? null : v)}
-          disabled={!books.data}
         >
           <SelectTrigger id="meta-cover-book" />
           <SelectContent>
             <SelectItem index={0} value={FIRST_BOOK}>
               {t("firstBook")}
             </SelectItem>
-            {(books.data ?? []).map((b, i) => (
+            {books.map((b, i) => (
               <SelectItem key={b.id} index={i + 1} value={b.id}>
                 {t("bookOption", { n: String(b.number), title: b.title })}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {books.error && <p className={cn(typeClass("caption"), "text-muted-foreground")}>{books.error}</p>}
       </Field>
     </>
   );

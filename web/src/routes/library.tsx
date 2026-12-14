@@ -5,7 +5,7 @@ import { toast } from "@yusufceng1z/ding-react";
 import { AnimatePresence } from "motion/react";
 import { ArrowUpDown, Circle, CircleCheck, FolderPlus, ListChecks, MoreHorizontal, PenLine, Scan, Settings, SlidersHorizontal, X } from "@keyline-icons/react";
 import { api, errorMessage, formatBytes, statusLabel, useApi, usePagedApi, type SeriesSort, type SeriesStatus } from "@/api";
-import { useLiveReload } from "@/api/live";
+import { useLiveEvents, useLiveReload } from "@/api/live";
 import { LoadError } from "@/components/shell/load-error";
 import { SeriesCard } from "@/components/media/cards";
 import { CountUp } from "@/components/media/count-up";
@@ -251,23 +251,26 @@ export default function Screen() {
   const ageRatings = [...(facets.data?.ageRatings ?? [])].sort((a, b) => a - b);
   // A page at a time; a new scope, sort or filter starts again from the top.
   const seriesList = usePagedApi(
-    (offset, limit) =>
-      api.seriesPage({
-        libraryId: scope,
-        sort,
-        desc,
-        readState: read.length ? read : undefined,
-        status: status.length ? status : undefined,
-        genres: genre.length ? genre : undefined,
-        tags: tag.length ? tag : undefined,
-        publishers: publisher.length ? publisher : undefined,
-        languages: language.length ? language : undefined,
-        authors: author.length ? author : undefined,
-        ageRatingMax: age,
-        complete,
-        limit,
-        offset,
-      }),
+    (offset, limit, signal) =>
+      api.seriesPage(
+        {
+          libraryId: scope,
+          sort,
+          desc,
+          readState: read.length ? read : undefined,
+          status: status.length ? status : undefined,
+          genres: genre.length ? genre : undefined,
+          tags: tag.length ? tag : undefined,
+          publishers: publisher.length ? publisher : undefined,
+          languages: language.length ? language : undefined,
+          authors: author.length ? author : undefined,
+          ageRatingMax: age,
+          complete,
+          limit,
+          offset,
+        },
+        signal,
+      ),
     [
       scope,
       sort,
@@ -322,12 +325,26 @@ export default function Screen() {
   const bulk = useBulkRun(afterBulk);
 
   // Scans, analysis and reading elsewhere change what this list shows.
+  // Progress-only events only update series read counts, so skip reloading
+  // facets and library totals unless a library/book event or reconnect occurred.
+  const liveMeta = useRef(false);
+  useLiveEvents((e) => {
+    if (e.type === "reconnect") {
+      liveMeta.current = true;
+    } else if ((e.type === "library" || e.type === "book") && (isAll || e.data.libraryId === libraryId)) {
+      liveMeta.current = true;
+    }
+  });
   useLiveReload(
     () => {
+      const meta = liveMeta.current;
+      liveMeta.current = false;
       seriesList.reload();
-      facets.reload();
-      if (isAll) libs.reload();
-      else one.reload();
+      if (meta) {
+        facets.reload();
+        if (isAll) libs.reload();
+        else one.reload();
+      }
     },
     (e) => e.type !== "task" && (isAll || e.data.libraryId === libraryId),
     { quiet: 1500, maxWait: 8000 },
@@ -689,7 +706,7 @@ export default function Screen() {
           {seriesList.error ? (
             <LoadError message={seriesList.error} onRetry={seriesList.retry} />
           ) : (
-            seriesList.hasMore && <LoadMore onVisible={seriesList.loadMore} shown={series.length} />
+            seriesList.hasMore && !seriesList.loading && <LoadMore onVisible={seriesList.loadMore} shown={series.length} />
           )}
         </>
       )}

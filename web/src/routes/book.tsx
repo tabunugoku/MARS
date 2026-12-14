@@ -169,9 +169,9 @@ export default function Screen() {
 function BookPage({ id }: { id: string }) {
   const t = useT(m);
   const navigate = useNavigate();
-  const { data, error, reload } = useApi(async () => {
+  const { data, error, reload } = useApi(async (signal) => {
     const book = await api.book(id);
-    if (!book) return null;
+    if (!book || signal.aborted) return null;
     const [series, adjacent, pages] = await Promise.all([api.seriesById(book.seriesId), api.adjacentBooks(id), api.pages(id).catch(() => [])]);
     return { book, series, adjacent, pages };
   }, [id]);
