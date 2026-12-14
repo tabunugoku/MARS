@@ -7,6 +7,26 @@ All notable changes to MARS are listed here. Versions follow
 
 ## Unreleased
 
+## 1.0.1 — 2026-12-14
+
+Mobile reader page-turn controls, server and frontend performance improvements, and dependency security updates.
+
+### Added
+
+- Mobile reader tap and hardware volume button controls: tap zones stay 30% / 40% (menu) / 30% with configurable direction (`Right to advance` by default, `Left to advance`, or `Off`), and optional hardware volume button page turning (`Off` by default, `Volume down` or `Volume up` to advance, subject to mobile browser and OS support). Saved in the mobile reader profile and editable from both Reader Settings and the reader's Display Settings panel.
+
+### Changed
+
+- Added partial SQLite indexes for series title sorting and aligned title tie-breaks to avoid temporary sorts on large libraries.
+- Moved Komga API multi-library series paging into SQL instead of loading and slicing the full visible catalog in Go.
+- Retained only series-level `ComicInfo.xml` fields during bulk book analysis to reduce peak memory use on large scans.
+- Added in-memory per-book page-cache size accounting with serialized reconciliation, context-cancelable per-book extraction locks, persisted page-manifest metadata for warm cache hits, an early `304 Not Modified` path before archive/cache opens, and lightweight OPDS navigation queries.
+- Split progress vs. metadata live SSE reloads in the library view, preserved scroll extent beyond 1,000 items during live refresh, threaded `AbortSignal` through paged and detail fetches, coalesced concurrent `/me` requests, reused loaded book lists in the series cover picker, and bounded speculative reader image preloads.
+
+### Fixed
+
+- Updated Go and npm dependencies (`github.com/klauspost/compress`, `minimatch`, `cross-spawn`, `terser`, `ws`) to resolve Dependabot security alerts.
+
 ## 1.0.0 — 2026-11-30
 
 The first stable release: every feature of the withdrawn 1.0.0 (see its entry below), with the changes and fixes from 0.1.0 to 0.1.4.
