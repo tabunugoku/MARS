@@ -19,13 +19,19 @@ export interface ReaderPrefs {
   bg: "black" | "gray" | "white";
 }
 
+export type TapTurn = "right" | "left" | "off";
+export type VolumeTurn = "off" | "down" | "up";
+
 /** The master set. Its direction may defer to the series' own metadata
  *  (manga right-to-left, webtoon vertical scroll), which is the default.
  *  splitWide: on a portrait screen, a landscape page (a scanned spread) is
- *  shown as its two halves, one after the other. */
+ *  shown as its two halves, one after the other.
+ *  tapTurn / volumeTurn: mobile page-turn controls (defaults: "right" / "off"). */
 export interface GlobalReaderPrefs extends Omit<ReaderPrefs, "direction"> {
   direction: ReadingDirection | "series";
   splitWide?: boolean;
+  tapTurn?: TapTurn;
+  volumeTurn?: VolumeTurn;
 }
 
 export type ReaderProfile = "desktop" | "mobile";
@@ -115,7 +121,8 @@ export function activeProfile(): ReaderProfile {
  *  profile that was never saved starts from the desktop one, single page. */
 export function getGlobalPrefs(profile: ReaderProfile = activeProfile()): GlobalReaderPrefs {
   if (profile === "desktop") return cache.global;
-  return cache.globalMobile ?? { ...cache.global, spread: "off", splitWide: false };
+  const base = cache.globalMobile ?? { ...cache.global, spread: "off", splitWide: false };
+  return { ...base, tapTurn: base.tapTurn ?? "right", volumeTurn: base.volumeTurn ?? "off" };
 }
 /** One cached value and how to read and replace it. */
 interface Slot<V> {
@@ -229,6 +236,12 @@ const L = defineMessages({
     bgBlack: "黒",
     bgGray: "グレー",
     bgWhite: "白",
+    tapRight: "右で進む",
+    tapLeft: "左で進む",
+    tapOff: "オフ",
+    volOff: "オフ",
+    volDown: "音量下げで進む",
+    volUp: "音量上げで進む",
   },
   en: {
     rtl: "Right to left",
@@ -249,6 +262,12 @@ const L = defineMessages({
     bgBlack: "Black",
     bgGray: "Gray",
     bgWhite: "White",
+    tapRight: "Right to advance",
+    tapLeft: "Left to advance",
+    tapOff: "Off",
+    volOff: "Off",
+    volDown: "Volume down to advance",
+    volUp: "Volume up to advance",
   },
 });
 
@@ -284,4 +303,14 @@ export const bgLabel = (): Record<ReaderPrefs["bg"], string> => ({
   black: translate(L, "bgBlack"),
   gray: translate(L, "bgGray"),
   white: translate(L, "bgWhite"),
+});
+export const tapTurnLabel = (): Record<TapTurn, string> => ({
+  right: translate(L, "tapRight"),
+  left: translate(L, "tapLeft"),
+  off: translate(L, "tapOff"),
+});
+export const volumeTurnLabel = (): Record<VolumeTurn, string> => ({
+  off: translate(L, "volOff"),
+  down: translate(L, "volDown"),
+  up: translate(L, "volUp"),
 });

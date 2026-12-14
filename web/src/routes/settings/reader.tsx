@@ -9,6 +9,8 @@ import {
   directionLabel,
   fitLabel,
   spreadLabel,
+  tapTurnLabel,
+  volumeTurnLabel,
   customBookIds,
   customSeriesIds,
   profileForLabel,
@@ -25,6 +27,8 @@ import {
   type GlobalReaderPrefs,
   type ReaderProfile,
   type ReaderProfileChoice,
+  type TapTurn,
+  type VolumeTurn,
 } from "@/api";
 import { Page, PageHeader, SectionTitle } from "@/components/media/layout";
 import { Block } from "@/components/media/skeletons";
@@ -61,6 +65,10 @@ const m = defineMessages({
     background: "背景",
     splitWide: "縦長の画面では、横長のページを 2 ページに分ける",
     splitWideHint: "見開きで取り込まれたページを、読む順に半分ずつ表示します。",
+    tapTurn: "タップでページ送り",
+    tapTurnHint: "画面の右端（30%）と左端（30%）をタップしたときの動きです。中央（40%）はメニューを開閉します。オフにするとフリックだけでめくれます。",
+    volumeTurn: "音量ボタンでページ送り",
+    volumeTurnHint: "端末の音量ボタンでページをめくります。iOS Safari など一部のスマホブラウザでは OS の制限により動作しない場合があります。",
     resetAll: "すべて戻す",
     customSection: "独自の設定があるシリーズと巻",
     noneCustom: "ありません。すべての作品がこの設定で開きます。",
@@ -88,6 +96,10 @@ const m = defineMessages({
     background: "Background",
     splitWide: "On portrait screens, split wide pages into 2 pages",
     splitWideHint: "Shows pages scanned as spreads one half at a time, in reading order",
+    tapTurn: "Tap to turn pages",
+    tapTurnHint: "Applies to the left 30% and right 30% of the screen; the middle 40% toggles the menu. Turn off to use swipe only.",
+    volumeTurn: "Volume buttons to turn pages",
+    volumeTurnHint: "Turns pages with hardware volume buttons. Some mobile browsers (such as iOS Safari) intercept volume keys at the OS level.",
     resetAll: "Reset all",
     customSection: "Series and volumes with their own settings",
     noneCustom: "None. Every work opens with these settings.",
@@ -278,6 +290,26 @@ function SettingsForm({ books, titles }: { books: Book[]; titles: Map<string, st
               />
               <p className={cn(typeClass("caption"), "text-muted-foreground")}>{t("splitWideHint")}</p>
             </Field>
+            {editing === "mobile" && (
+              <>
+                <Choice
+                  id="rp-tap-turn"
+                  label={t("tapTurn")}
+                  hint={t("tapTurnHint")}
+                  value={prefs.tapTurn ?? "right"}
+                  options={Object.entries(tapTurnLabel()) as [TapTurn, string][]}
+                  onChange={(tapTurn) => patch({ tapTurn })}
+                />
+                <Choice
+                  id="rp-volume-turn"
+                  label={t("volumeTurn")}
+                  hint={t("volumeTurnHint")}
+                  value={prefs.volumeTurn ?? "off"}
+                  options={Object.entries(volumeTurnLabel()) as [VolumeTurn, string][]}
+                  onChange={(volumeTurn) => patch({ volumeTurn })}
+                />
+              </>
+            )}
           </FieldGroup>
         </section>
 

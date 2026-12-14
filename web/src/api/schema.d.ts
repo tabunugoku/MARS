@@ -1769,6 +1769,16 @@ export interface components {
             bg: "black" | "gray" | "white";
             /** @description On a portrait screen, show a landscape page (a scanned two-page spread) as its two halves, one after the other */
             splitWide?: boolean;
+            /**
+             * @description Mobile tap page-turn direction (right advances on the right side, left on the left side, off disables tap turning)
+             * @enum {string}
+             */
+            tapTurn?: "right" | "left" | "off";
+            /**
+             * @description Mobile hardware volume button page-turn direction (off disables it, down advances on VolumeDown, up advances on VolumeUp)
+             * @enum {string}
+             */
+            volumeTurn?: "off" | "down" | "up";
         };
         ReaderPrefsAll: {
             global: components["schemas"]["GlobalReaderPrefs"];
