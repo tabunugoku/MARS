@@ -22,6 +22,7 @@ var messages = map[string]struct{ ja, en string }{
 	"bad_request.current_password":    {"今のパスワードが違います", "The current password is wrong"},
 	"bad_request.email":               {"メールアドレスの形式が正しくありません", "Invalid email address"},
 	"bad_request.exclude_pattern":     {"除外パターンが正しくありません: %q", "Invalid exclude pattern: %q"},
+	"bad_request.oneshot_dir":         {"読み切りフォルダのパスが正しくありません: %q", "Invalid oneshot folder path: %q"},
 	"bad_request.folder_unreadable":   {"フォルダを読めません", "This folder exists but cannot be read"},
 	"bad_request.inline":              {"inline が正しくありません", "inline is invalid"},
 	"bad_request.kind":                {"種類が正しくありません", "Invalid library type"},

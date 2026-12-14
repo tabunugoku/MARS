@@ -162,21 +162,24 @@ type lib struct {
 	id, name, root, kind, interval string
 	importComicInfo                bool
 	importArtwork                  bool
+	rootOneshots                   bool
+	oneshotDirs                    []string
 	exclude                        []string
 	lastScan                       sql.NullString
 }
 
 func (s *Service) load(ctx context.Context, id string) (lib, error) {
 	var l lib
-	var excl string
+	var excl, oneshots string
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT id, name, root, kind, scan_interval, import_comicinfo, import_local_artwork, exclude, last_scan FROM libraries WHERE id = ? AND deleting = 0`, id).
-		Scan(&l.id, &l.name, &l.root, &l.kind, &l.interval, &l.importComicInfo, &l.importArtwork, &excl, &l.lastScan)
+		`SELECT id, name, root, kind, scan_interval, import_comicinfo, import_local_artwork, root_oneshots, oneshot_dirs, exclude, last_scan FROM libraries WHERE id = ? AND deleting = 0`, id).
+		Scan(&l.id, &l.name, &l.root, &l.kind, &l.interval, &l.importComicInfo, &l.importArtwork, &l.rootOneshots, &oneshots, &excl, &l.lastScan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, ErrNotFound
 	}
 	if err == nil {
 		_ = json.Unmarshal([]byte(excl), &l.exclude)
+		_ = json.Unmarshal([]byte(oneshots), &l.oneshotDirs)
 	}
 	return l, err
 }
@@ -251,10 +254,11 @@ func (s *Service) scanLibrary(ctx context.Context, libraryID string, scope []str
 		return err
 	}
 	var found scan.Listing
+	walkOpts := scan.Options{RootOneshots: l.rootOneshots, OneshotDirs: l.oneshotDirs}
 	if scope == nil {
-		found, err = scan.Walk(ctx, l.root, l.exclude)
+		found, err = scan.WalkWithOptions(ctx, l.root, l.exclude, walkOpts)
 	} else {
-		found, err = scan.WalkScope(ctx, l.root, l.exclude, scope)
+		found, err = scan.WalkScopeWithOptions(ctx, l.root, l.exclude, scope, walkOpts)
 	}
 	if errors.Is(err, scan.ErrNoScope) {
 		// Only entries that are skipped or invalid were dirty: nothing to scan.

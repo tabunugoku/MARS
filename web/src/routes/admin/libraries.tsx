@@ -38,6 +38,8 @@ type LibForm = {
   scanInterval: Interval;
   importComicInfo: boolean;
   importLocalArtwork: boolean;
+  rootOneshots: boolean;
+  oneshotDirs: string;
   watch: boolean;
   exclude: string;
 };
@@ -84,6 +86,10 @@ const m = defineMessages({
     readComicInfo: "ComicInfo.xml を読み込む",
     useLocalArtwork: "フォルダ内の表紙画像を使う",
     useLocalArtworkNote: "シリーズのフォルダにある cover・folder・poster という名前の画像を、シリーズの表紙にします。",
+    rootOneshots: "ルート直下のファイルを別々のシリーズ（読み切り）にする",
+    rootOneshotsNote: "オフのときは、ルート直下のファイルをまとめて 1 つのシリーズ（ライブラリ名）として扱います。変更後はスキャンを実行すると反映されます。",
+    oneshotDirs: "読み切りフォルダ",
+    oneshotDirsHint: "1行に1フォルダ（ライブラリからの相対パス）。指定フォルダ配下のファイルは 1 ファイルごとに別シリーズになります。例: _oneshots",
     watchFiles: "ファイルの変更を監視して自動でスキャンする",
     watchNote: "ネットワーク共有（SMB/NFS）のフォルダでは変更を検知できないことがあります。定期スキャンと併用してください。",
     exclude: "除外パターン",
@@ -138,6 +144,10 @@ const m = defineMessages({
     readComicInfo: "Read ComicInfo.xml",
     useLocalArtwork: "Use cover images in series folders",
     useLocalArtworkNote: "cover, folder or poster images in a series folder become its cover",
+    rootOneshots: "Treat root files as separate one-shot series",
+    rootOneshotsNote: "When off, files directly in the library root are grouped into one series named after the library. Run a scan after changing this.",
+    oneshotDirs: "One-shot folders",
+    oneshotDirsHint: "One relative folder path per line (applied recursively). Each file inside becomes its own series. Example: _oneshots",
     watchFiles: "Watch for file changes and scan automatically",
     watchNote: "Changes may not be detected on network shares (SMB/NFS). Use it together with scheduled scans.",
     exclude: "Exclude patterns",
@@ -160,6 +170,8 @@ const BLANK: LibForm = {
   scanInterval: "daily",
   importComicInfo: true,
   importLocalArtwork: true,
+  rootOneshots: false,
+  oneshotDirs: "",
   watch: false,
   exclude: "",
 };
@@ -171,6 +183,8 @@ const toForm = (l: Library): LibForm => ({
   scanInterval: l.scanInterval,
   importComicInfo: l.importComicInfo,
   importLocalArtwork: l.importLocalArtwork,
+  rootOneshots: l.rootOneshots,
+  oneshotDirs: l.oneshotDirs.join("\n"),
   watch: l.watch,
   exclude: l.exclude.join("\n"),
 });
@@ -220,6 +234,7 @@ export default function Screen() {
 
   const save = async () => {
     const exclude = parseExclude(form.exclude);
+    const oneshotDirs = parseExclude(form.oneshotDirs);
     setSaving(true);
     try {
       if (dlg.id) {
@@ -231,6 +246,8 @@ export default function Screen() {
           if (form.scanInterval !== original.scanInterval) changes.scanInterval = form.scanInterval;
           if (form.importComicInfo !== original.importComicInfo) changes.importComicInfo = form.importComicInfo;
           if (form.importLocalArtwork !== original.importLocalArtwork) changes.importLocalArtwork = form.importLocalArtwork;
+          if (form.rootOneshots !== original.rootOneshots) changes.rootOneshots = form.rootOneshots;
+          if (!sameList(oneshotDirs, original.oneshotDirs)) changes.oneshotDirs = oneshotDirs;
           if (form.watch !== original.watch) changes.watch = form.watch;
           if (!sameList(exclude, original.exclude)) changes.exclude = exclude;
         }
@@ -246,6 +263,8 @@ export default function Screen() {
           scanInterval: form.scanInterval,
           importComicInfo: form.importComicInfo,
           importLocalArtwork: form.importLocalArtwork,
+          rootOneshots: form.rootOneshots,
+          oneshotDirs,
           watch: form.watch,
           exclude,
         };
@@ -454,6 +473,25 @@ export default function Screen() {
               />
               <FieldDescription>{t("useLocalArtworkNote")}</FieldDescription>
             </div>
+            <div className="flex flex-col gap-1.5">
+              <Switch
+                label={t("rootOneshots")}
+                checked={form.rootOneshots}
+                onToggle={() => set({ rootOneshots: !form.rootOneshots })}
+              />
+              <FieldDescription>{t("rootOneshotsNote")}</FieldDescription>
+            </div>
+            <Field>
+              <FieldLabel htmlFor="lib-oneshot-dirs">{t("oneshotDirs")}</FieldLabel>
+              <Textarea
+                id="lib-oneshot-dirs"
+                rows={2}
+                className="font-mono"
+                value={form.oneshotDirs}
+                onChange={(e) => set({ oneshotDirs: e.target.value })}
+              />
+              <FieldDescription>{t("oneshotDirsHint")}</FieldDescription>
+            </Field>
             <div className="flex flex-col gap-1.5">
               <Switch label={t("watchFiles")} checked={form.watch} onToggle={() => set({ watch: !form.watch })} />
               <FieldDescription>

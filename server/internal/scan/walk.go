@@ -23,12 +23,67 @@ type FoundBook struct {
 	MTime  time.Time
 }
 
-// FoundSeries is a folder that directly contains book files, or a single
-// book file at the library root (Komga's rule: one folder, one series).
+// FoundSeries is a folder that directly contains book files, the library root
+// when root files are grouped into one series, or a single oneshot book file.
 type FoundSeries struct {
 	Dir     string // folder relative to the root, '/' separated; "" for root files
-	Oneshot string // for a root file: its Rel; "" for folder series
+	Oneshot string // for a oneshot: its Rel; "" for folder or root-grouped series
 	Books   []FoundBook
+}
+
+// Options controls how Walk groups root-level files and designated oneshot
+// subfolders. Zero value groups root files into one series and treats all
+// subfolders as normal folder series.
+type Options struct {
+	RootOneshots bool
+	OneshotDirs  []string
+}
+
+// SeriesPath returns the library-relative path representing a series: the
+// book's relative path for a oneshot, otherwise the folder path ("" for the
+// root-grouped series).
+func SeriesPath(dir, oneshot string) string {
+	if oneshot != "" {
+		return oneshot
+	}
+	return dir
+}
+
+// NormalizeOneshotDirs validates and normalizes relative subfolder paths for
+// OneshotDirs. Returns the cleaned deduplicated list and the first invalid
+// raw entry (or "" when all entries are valid).
+func NormalizeOneshotDirs(raw []string) ([]string, string) {
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, entry := range raw {
+		s := strings.TrimSpace(entry)
+		if s == "" {
+			continue
+		}
+		if filepath.IsAbs(s) || strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\`) || filepath.VolumeName(s) != "" {
+			return nil, entry
+		}
+		s = strings.ReplaceAll(s, `\`, "/")
+		s = strings.Trim(s, "/")
+		cleaned := path.Clean(s)
+		if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/../") {
+			return nil, entry
+		}
+		if _, ok := seen[cleaned]; !ok {
+			seen[cleaned] = struct{}{}
+			out = append(out, cleaned)
+		}
+	}
+	return out, ""
+}
+
+func isOneshotDir(dir string, oneshotDirs []string) bool {
+	for _, od := range oneshotDirs {
+		if dir == od || strings.HasPrefix(dir, od+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // Folders that NAS systems and OSes create; never part of a library.
@@ -104,8 +159,13 @@ func ResolveRoot(root string) string {
 // Symlinks are not followed. Series come back in natural folder order and
 // books in natural name order.
 func Walk(ctx context.Context, root string, exclude []string) (Listing, error) {
+	return WalkWithOptions(ctx, root, exclude, Options{})
+}
+
+// WalkWithOptions is Walk with per-library oneshot grouping options.
+func WalkWithOptions(ctx context.Context, root string, exclude []string, opts Options) (Listing, error) {
 	root = ResolveRoot(root)
-	w := newWalker(root, exclude)
+	w := newWalker(root, exclude, opts)
 	if err := w.walk(ctx, root); err != nil {
 		return Listing{}, err
 	}
@@ -114,11 +174,16 @@ func Walk(ctx context.Context, root string, exclude []string) (Listing, error) {
 
 // WalkScope is Walk limited to scope: each entry is one top-level folder or
 // root-level file, named by a single path segment. A folder is walked exactly
-// as Walk walks the root; a book file counts as a oneshot series, as a root
-// file does in Walk. A missing entry contributes nothing, so Sync trashes its
-// rows. Entries that are invalid or skipped are dropped; when none is left
-// ErrNoScope is returned. The root must be readable, as for Walk.
+// as Walk walks the root; a book file follows opts.RootOneshots. A missing
+// entry contributes nothing, so Sync trashes its rows. Entries that are
+// invalid or skipped are dropped; when none is left ErrNoScope is returned.
+// The root must be readable, as for Walk.
 func WalkScope(ctx context.Context, root string, exclude, scope []string) (Listing, error) {
+	return WalkScopeWithOptions(ctx, root, exclude, scope, Options{})
+}
+
+// WalkScopeWithOptions is WalkScope with per-library oneshot grouping options.
+func WalkScopeWithOptions(ctx context.Context, root string, exclude, scope []string, opts Options) (Listing, error) {
 	root = ResolveRoot(root)
 	if _, err := os.ReadDir(root); err != nil {
 		return Listing{}, err
@@ -132,7 +197,7 @@ func WalkScope(ctx context.Context, root string, exclude, scope []string) (Listi
 	slices.Sort(names)
 	names = slices.Compact(names)
 
-	w := newWalker(root, exclude)
+	w := newWalker(root, exclude, opts)
 	var clean []string
 	for _, e := range names {
 		full := filepath.Join(root, filepath.FromSlash(e))
@@ -175,13 +240,15 @@ func validScopeEntry(e string) bool {
 type walker struct {
 	root       string
 	exclude    []string
+	opts       Options
 	byDir      map[string]*FoundSeries
 	oneshots   []FoundSeries
 	unreadable []string
 }
 
-func newWalker(root string, exclude []string) *walker {
-	return &walker{root: root, exclude: exclude, byDir: map[string]*FoundSeries{}}
+func newWalker(root string, exclude []string, opts Options) *walker {
+	opts.OneshotDirs, _ = NormalizeOneshotDirs(opts.OneshotDirs)
+	return &walker{root: root, exclude: exclude, opts: opts, byDir: map[string]*FoundSeries{}}
 }
 
 // walk visits start (the root, a folder under it or a file) with the rules of
@@ -234,7 +301,13 @@ func (w *walker) walk(ctx context.Context, start string) error {
 		b := FoundBook{Rel: rel, Format: f, Size: info.Size(), MTime: info.ModTime().UTC()}
 		dir := path.Dir(rel)
 		if dir == "." {
-			w.oneshots = append(w.oneshots, FoundSeries{Dir: "", Oneshot: rel, Books: []FoundBook{b}})
+			if w.opts.RootOneshots {
+				w.oneshots = append(w.oneshots, FoundSeries{Dir: "", Oneshot: rel, Books: []FoundBook{b}})
+				return nil
+			}
+			dir = ""
+		} else if isOneshotDir(dir, w.opts.OneshotDirs) {
+			w.oneshots = append(w.oneshots, FoundSeries{Dir: dir, Oneshot: rel, Books: []FoundBook{b}})
 			return nil
 		}
 		s := w.byDir[dir]
@@ -255,7 +328,9 @@ func (w *walker) listing() Listing {
 		out = append(out, *s)
 	}
 	out = append(out, w.oneshots...)
-	slices.SortFunc(out, func(a, b FoundSeries) int { return cmpNat(a.Dir+a.Oneshot, b.Dir+b.Oneshot) }) // one of the two is always ""
+	slices.SortFunc(out, func(a, b FoundSeries) int {
+		return cmpNat(SeriesPath(a.Dir, a.Oneshot), SeriesPath(b.Dir, b.Oneshot))
+	})
 	return Listing{Series: out, Unreadable: w.unreadable}
 }
 

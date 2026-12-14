@@ -85,6 +85,9 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 		return b.Step(ctx)
 	}
 
+	var libName string
+	_ = db.QueryRowContext(ctx, `SELECT name FROM libraries WHERE id = ?`, libraryID).Scan(&libName)
+
 	type seriesRow struct {
 		id, dir, oneshot string
 		deleted, seen    bool
@@ -140,16 +143,24 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 		s := series[key]
 		switch {
 		case s == nil:
-			title := SeriesTitle(path.Base(fs.Dir))
-			if fs.Oneshot != "" {
+			var title string
+			switch {
+			case fs.Oneshot != "":
 				title = BookTitle(path.Base(fs.Oneshot))
+			case fs.Dir == "":
+				title = libName
+				if title == "" {
+					title = "."
+				}
+			default:
+				title = SeriesTitle(path.Base(fs.Dir))
 			}
 			s = &seriesRow{id: ids.New()}
 			if err := exec(`
 				INSERT INTO series (id, library_id, dir, oneshot_file, title, title_sort, reading_direction, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				s.id, libraryID, fs.Dir, fs.Oneshot, title, SortTitle(title), DirectionFor(kind), ts, ts); err != nil {
-				return st, fmt.Errorf("insert series %q: %w", fs.Dir+fs.Oneshot, err)
+				return st, fmt.Errorf("insert series %q: %w", SeriesPath(fs.Dir, fs.Oneshot), err)
 			}
 			series[key] = s
 			st.SeriesAdded++
@@ -183,7 +194,10 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 				continue
 			}
 			bk.seen = true
-			if bk.source == "position" && bk.number != float64(i+1) {
+			// A scoped walk of a root-grouped series only sees the dirty root
+			// files, not every file in the root, so skip positional renumbering.
+			partialRootGroup := fs.Dir == "" && fs.Oneshot == "" && len(listing.Scope) > 0
+			if !partialRootGroup && bk.source == "position" && bk.number != float64(i+1) {
 				// Checked again in SQL: an edit may have locked the number
 				// since the rows were read.
 				if err := exec(`UPDATE books SET number = ?, number_sort = ? WHERE id = ? AND number_source = 'position'
@@ -220,7 +234,7 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 		}
 	}
 	for _, s := range series {
-		if !s.seen && !s.deleted && !unreachable(s.dir+s.oneshot) {
+		if !s.seen && !s.deleted && !unreachable(SeriesPath(s.dir, s.oneshot)) {
 			if err := exec(`UPDATE series SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, ts, s.id); err != nil {
 				return st, err
 			}
