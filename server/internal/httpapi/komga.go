@@ -51,9 +51,6 @@ import (
 
 const (
 	komgaDefaultSize = 20
-	// komgaMaxLimit is the largest page the series query takes as LIMIT;
-	// bigger pages are cut in memory.
-	komgaMaxLimit = 1000
 	// komgaMaxInt caps page and size, so page*size cannot overflow.
 	komgaMaxInt = 1 << 31
 )
@@ -195,7 +192,7 @@ func (s *server) komgaLibraries(w http.ResponseWriter, r *http.Request) {
 // ─── Series ──────────────────────────────────────────────────────────────────
 
 // komgaSeriesParams turns Komga's series filters into ListSeries parameters,
-// and returns the library_id values (more than one is filtered in memory).
+// and returns any requested library_id values.
 func komgaSeriesParams(q url.Values) (ListSeriesParams, []string) {
 	var p ListSeriesParams
 	if v := strings.TrimSpace(q.Get("search")); v != "" {
@@ -251,55 +248,15 @@ func komgaSeriesParams(q url.Values) (ListSeriesParams, []string) {
 	return p, komgaValues(q["library_id"])
 }
 
-// komgaSeriesQuery runs ListSeries and returns the series with the total
-// count (the query's own count, which ignores Limit and Offset).
-func (s *server) komgaSeriesQuery(ctx context.Context, p ListSeriesParams) ([]Series, int, error) {
-	resp, err := s.ListSeries(ctx, ListSeriesRequestObject{Params: p})
-	if err != nil {
-		return nil, 0, err
-	}
-	out := resp.(ListSeries200JSONResponse)
-	total := len(out.Body)
-	if out.Headers.XTotalCount != nil {
-		total = *out.Headers.XTotalCount
-	}
-	return out.Body, total, nil
-}
-
-// komgaSeriesPage returns page pg of the series matching p, and the total.
+// komgaSeriesPage returns page pg of the series matching p and libs, and the total.
 func (s *server) komgaSeriesPage(ctx context.Context, p ListSeriesParams, libs []string, pg komgaPaging) ([]Series, int, error) {
-	if len(libs) > 1 {
-		// ListSeries takes one library; filter the others here.
-		p.LibraryId, p.Limit, p.Offset = nil, nil, nil
-		all, _, err := s.komgaSeriesQuery(ctx, p)
-		if err != nil {
-			return nil, 0, err
-		}
-		keep := map[string]bool{}
-		for _, l := range libs {
-			keep[l] = true
-		}
-		var in []Series
-		for _, x := range all {
-			if keep[x.LibraryId] {
-				in = append(in, x)
-			}
-		}
-		return komgaSlice(in, pg), len(in), nil
+	p.LibraryId = nil
+	if pg.unpaged {
+		return s.querySeries(ctx, p, libs, nil, nil)
 	}
-	if len(libs) == 1 {
-		p.LibraryId = &libs[0]
-	}
-	if !pg.unpaged && pg.size <= komgaMaxLimit {
-		lim, off := pg.size, pg.page*pg.size
-		p.Limit, p.Offset = &lim, &off
-		return s.komgaSeriesQuery(ctx, p)
-	}
-	all, total, err := s.komgaSeriesQuery(ctx, p)
-	if err != nil {
-		return nil, 0, err
-	}
-	return komgaSlice(all, pg), total, nil
+	lim := int64(pg.size)
+	off := int64(pg.page) * int64(pg.size)
+	return s.querySeries(ctx, p, libs, &lim, &off)
 }
 
 func (s *server) komgaSeriesList(w http.ResponseWriter, r *http.Request) {

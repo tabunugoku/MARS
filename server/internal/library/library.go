@@ -422,22 +422,56 @@ func (s *Service) queueAnalyze(ctx context.Context, libraryID string, deep bool)
 	})
 }
 
-// analyzeBooks analyses the books in todo and returns the ComicInfo of each
-// book that has one, by series id and then book id. This run starts up to
-// AnalyzeWorkers workers, but every book also takes a slot of the service-wide
-// limit (see analyzeOne), so concurrent runs share AnalyzeWorkers between them.
+// seriesComicInfo holds only the series-level fields from a book's
+// ComicInfo.xml so batch analysis does not retain book summaries and other
+// book-only fields in memory until the run finishes.
+type seriesComicInfo struct {
+	series      string
+	publisher   string
+	genres      []string
+	languageISO string
+	direction   string
+	count       int
+	authors     []scan.Author
+}
+
+func projectSeriesInfo(ci *scan.ComicInfo) *seriesComicInfo {
+	if ci == nil {
+		return nil
+	}
+	out := seriesComicInfo{
+		series:      ci.Series,
+		publisher:   ci.Publisher,
+		genres:      ci.GenreList(),
+		languageISO: ci.LanguageISO,
+		direction:   ci.Direction(),
+		count:       ci.Count,
+		authors:     ci.Authors(),
+	}
+	if out.series == "" && out.publisher == "" && len(out.genres) == 0 &&
+		out.languageISO == "" && out.direction == "" && out.count <= 0 && len(out.authors) == 0 {
+		return nil
+	}
+	return &out
+}
+
+// analyzeBooks analyses the books in todo and returns the series-level
+// ComicInfo fields of each book that has any, by series id and then book id.
+// This run starts up to AnalyzeWorkers workers, but every book also takes a
+// slot of the service-wide limit (see analyzeOne), so concurrent runs share
+// AnalyzeWorkers between them.
 // Only a database error, a panic or a context end stops the run: the first
 // such error is returned, and the books still running are cancelled and
 // waited for. Bad files are recorded per book by analyzeBook. progress gets
 // the share of books done; calls are serialised, so the values rise to 1.
-func (s *Service) analyzeBooks(ctx context.Context, l lib, todo []string, progress func(float64)) (map[string]map[string]scan.ComicInfo, error) {
+func (s *Service) analyzeBooks(ctx context.Context, l lib, todo []string, progress func(float64)) (map[string]map[string]seriesComicInfo, error) {
 	workers := min(max(s.AnalyzeWorkers, 1), max(len(todo), 1))
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	var (
 		mu       sync.Mutex // guards infos, done, firstErr and the progress calls
-		infos    = map[string]map[string]scan.ComicInfo{}
+		infos    = map[string]map[string]seriesComicInfo{}
 		done     int
 		firstErr error
 		wg       sync.WaitGroup
@@ -460,7 +494,7 @@ func (s *Service) analyzeBooks(ctx context.Context, l lib, todo []string, progre
 				}
 				if ci != nil {
 					if infos[seriesID] == nil {
-						infos[seriesID] = map[string]scan.ComicInfo{}
+						infos[seriesID] = map[string]seriesComicInfo{}
 					}
 					infos[seriesID][id] = *ci
 				}
@@ -496,7 +530,7 @@ send:
 // limit. A panic in the archive, decoder or thumbnail code becomes an error
 // naming the book, so one bad file cannot take the server down; the error
 // stops the run like a database error.
-func (s *Service) analyzeOne(ctx context.Context, l lib, id string) (seriesID string, ci *scan.ComicInfo, err error) {
+func (s *Service) analyzeOne(ctx context.Context, l lib, id string) (seriesID string, ci *seriesComicInfo, err error) {
 	release, err := s.analysisSlots.acquire(ctx, max(s.AnalyzeWorkers, 1))
 	if err != nil {
 		return "", nil, err
@@ -523,7 +557,7 @@ type version struct {
 // It returns the book's series and its ComicInfo (nil when absent or the
 // result was discarded). A broken or unsupported file is recorded on the
 // book, not returned as an error.
-func (s *Service) analyzeBook(ctx context.Context, l lib, bookID string) (string, *scan.ComicInfo, error) {
+func (s *Service) analyzeBook(ctx context.Context, l lib, bookID string) (string, *seriesComicInfo, error) {
 	if h := s.analyzeHook; h != nil {
 		defer h(bookID)()
 	}
@@ -656,7 +690,7 @@ func (s *Service) analyzeBook(ctx context.Context, l lib, bookID string) (string
 		s.RemoveThumb(oldThumb) // replaced by thumb (or cleared when none was made)
 	}
 	s.bookChanged(l.id, seriesID, bookID, "ready")
-	return seriesID, ci, nil
+	return seriesID, projectSeriesInfo(ci), nil
 }
 
 // marked is markBook followed by a "book" event.
@@ -756,7 +790,7 @@ func applyBookInfo(ctx context.Context, tx *sql.Tx, bookID, lockedJSON string, c
 // only, so books that disagree cannot make the series flip on every scan.
 // byBook holds the ComicInfo of the books analysed in this run; when the
 // first book is not among them, the series is left as it is.
-func applySeriesInfo(ctx context.Context, tx *sql.Tx, seriesID string, byBook map[string]scan.ComicInfo, ts string) error {
+func applySeriesInfo(ctx context.Context, tx *sql.Tx, seriesID string, byBook map[string]seriesComicInfo, ts string) error {
 	var first, lockedJSON string
 	err := tx.QueryRowContext(ctx,
 		`SELECT id FROM books WHERE series_id = ? AND deleted_at IS NULL ORDER BY number_sort, path LIMIT 1`, seriesID).Scan(&first)
@@ -782,27 +816,27 @@ func applySeriesInfo(ctx context.Context, tx *sql.Tx, seriesID string, byBook ma
 			args = append(args, v)
 		}
 	}
-	if ci.Series != "" {
-		add("title", "title", ci.Series)
-		add("titleSort", "title_sort", scan.SortTitle(ci.Series))
+	if ci.series != "" {
+		add("title", "title", ci.series)
+		add("titleSort", "title_sort", scan.SortTitle(ci.series))
 	}
-	if ci.Publisher != "" {
-		add("publisher", "publisher", ci.Publisher)
+	if ci.publisher != "" {
+		add("publisher", "publisher", ci.publisher)
 	}
-	if g := ci.GenreList(); len(g) > 0 {
-		add("genres", "genres", jsonText(g))
+	if len(ci.genres) > 0 {
+		add("genres", "genres", jsonText(ci.genres))
 	}
-	if ci.LanguageISO != "" {
-		add("language", "language", ci.LanguageISO)
+	if ci.languageISO != "" {
+		add("language", "language", ci.languageISO)
 	}
-	if d := ci.Direction(); d != "" {
-		add("readingDirection", "reading_direction", d)
+	if ci.direction != "" {
+		add("readingDirection", "reading_direction", ci.direction)
 	}
-	if ci.Count > 0 {
-		add("totalBookCount", "total_book_count", ci.Count)
+	if ci.count > 0 {
+		add("totalBookCount", "total_book_count", ci.count)
 	}
-	if au := ci.Authors(); len(au) > 0 {
-		add("authors", "authors", jsonText(au))
+	if len(ci.authors) > 0 {
+		add("authors", "authors", jsonText(ci.authors))
 	}
 	if len(set) == 0 {
 		return nil
