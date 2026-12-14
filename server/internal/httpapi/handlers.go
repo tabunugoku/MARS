@@ -485,7 +485,30 @@ func (s *server) servePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := s.Library.OpenPage(r.Context(), r.PathValue("bookId"), n)
+	bookID := r.PathValue("bookId")
+	if inm := r.Header.Get("If-None-Match"); inm != "" {
+		meta, err := s.Library.PageMeta(r.Context(), bookID, n)
+		if errors.Is(err, library.ErrNotFound) {
+			writeError(r.Context(), w, http.StatusNotFound, "not_found.page")
+			return
+		}
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "server.page_unreadable")
+			return
+		}
+		if inm == meta.ETag || inm == "*" {
+			h := w.Header()
+			h.Set("ETag", meta.ETag)
+			if r.URL.Query().Get("v") == meta.Version {
+				h.Set("Cache-Control", "private, max-age=31536000, immutable")
+			} else {
+				h.Set("Cache-Control", "private, no-cache")
+			}
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	p, err := s.Library.OpenPage(r.Context(), bookID, n)
 	if errors.Is(err, library.ErrNotFound) {
 		writeError(r.Context(), w, http.StatusNotFound, "not_found.page")
 		return
@@ -503,10 +526,6 @@ func (s *server) servePage(w http.ResponseWriter, r *http.Request) {
 		h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "private, no-cache")
-	}
-	if inm := r.Header.Get("If-None-Match"); inm != "" && (inm == p.ETag || inm == "*") {
-		w.WriteHeader(http.StatusNotModified)
-		return
 	}
 	h.Set("Content-Type", p.MediaType)
 	h.Set("Content-Length", strconv.FormatInt(p.Size, 10))

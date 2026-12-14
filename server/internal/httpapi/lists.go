@@ -140,6 +140,75 @@ func (s *server) readLists(ctx context.Context, where string, args ...any) ([]Re
 	return out, nil
 }
 
+type collectionHeader struct {
+	ID      string
+	Name    string
+	Ordered bool
+}
+
+type readListHeader struct {
+	ID   string
+	Name string
+}
+
+// collectionHeaders returns visible collection headers without loading member
+// IDs. Admins see every matching collection (including empty ones); non-admins
+// see only collections with at least one live visible series.
+func (s *server) collectionHeaders(ctx context.Context, idFilter string) ([]collectionHeader, error) {
+	var conds []string
+	var args []any
+	if idFilter != "" {
+		conds = append(conds, `c.id = ?`)
+		args = append(args, idFilter)
+	}
+	if !currentUser(ctx).IsAdmin() {
+		scope, scopeArgs := libScope(ctx, "s.library_id")
+		conds = append(conds, `EXISTS (SELECT 1 FROM collection_series cs JOIN series s ON s.id = cs.series_id WHERE cs.collection_id = c.id AND s.deleted_at IS NULL AND `+scope+`)`)
+		args = append(args, scopeArgs...)
+	}
+	q := `SELECT c.id, c.name, c.ordered FROM collections c`
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, ` AND `)
+	}
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY c.name, c.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(r scanner) (collectionHeader, error) {
+		var c collectionHeader
+		err := r.Scan(&c.ID, &c.Name, &c.Ordered)
+		return c, err
+	})
+}
+
+// readListHeaders is collectionHeaders for read lists.
+func (s *server) readListHeaders(ctx context.Context, idFilter string) ([]readListHeader, error) {
+	var conds []string
+	var args []any
+	if idFilter != "" {
+		conds = append(conds, `rl.id = ?`)
+		args = append(args, idFilter)
+	}
+	if !currentUser(ctx).IsAdmin() {
+		scope, scopeArgs := libScope(ctx, "b.library_id")
+		conds = append(conds, `EXISTS (SELECT 1 FROM read_list_books rb JOIN books b ON b.id = rb.book_id WHERE rb.read_list_id = rl.id AND b.deleted_at IS NULL AND `+scope+`)`)
+		args = append(args, scopeArgs...)
+	}
+	q := `SELECT rl.id, rl.name FROM read_lists rl`
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, ` AND `)
+	}
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY rl.name, rl.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(r scanner) (readListHeader, error) {
+		var l readListHeader
+		err := r.Scan(&l.ID, &l.Name)
+		return l, err
+	})
+}
+
 func (s *server) ListCollections(ctx context.Context, req ListCollectionsRequestObject) (ListCollectionsResponseObject, error) {
 	out, err := s.collections(ctx, "")
 	if err != nil {
