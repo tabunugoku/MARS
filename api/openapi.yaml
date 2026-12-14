@@ -1320,7 +1320,7 @@ components:
         readable: { type: boolean, description: "Whether the server can list it (a library folder must be readable)" }
     Library:
       type: object
-      required: [id, name, root, kind, seriesCount, bookCount, sizeBytes, lastScan, scanInterval, watch, importComicInfo, importLocalArtwork, exclude]
+      required: [id, name, root, kind, seriesCount, bookCount, sizeBytes, lastScan, scanInterval, watch, importComicInfo, importLocalArtwork, rootOneshots, oneshotDirs, exclude]
       properties:
         id: { type: string }
         name: { type: string }
@@ -1335,6 +1335,13 @@ components:
         watchError: { type: string, description: "Why watching is not working (empty when it works or is off); interval scans still run" }
         importComicInfo: { type: boolean }
         importLocalArtwork: { type: boolean }
+        rootOneshots:
+          type: boolean
+          description: When false (default), files directly in the library root are grouped into one series; when true, each root file is its own oneshot series
+        oneshotDirs:
+          type: array
+          items: { type: string }
+          description: Subfolders (relative to the library root, applied recursively) whose files are each treated as their own oneshot series
         exclude: { type: array, items: { type: string } }
     LibraryCreate:
       type: object
@@ -1347,6 +1354,8 @@ components:
         watch: { type: boolean }
         importComicInfo: { type: boolean }
         importLocalArtwork: { type: boolean, description: "Use cover/folder/poster .jpg/.jpeg/.png/.webp in a series folder as its cover" }
+        rootOneshots: { type: boolean }
+        oneshotDirs: { type: array, items: { type: string } }
         exclude: { type: array, items: { type: string } }
     LibraryUpdate:
       type: object
@@ -1357,6 +1366,8 @@ components:
         watch: { type: boolean }
         importComicInfo: { type: boolean }
         importLocalArtwork: { type: boolean, description: "Use cover/folder/poster .jpg/.jpeg/.png/.webp in a series folder as its cover" }
+        rootOneshots: { type: boolean }
+        oneshotDirs: { type: array, items: { type: string } }
         exclude: { type: array, items: { type: string } }
     ReadingDirection:
       type: string

@@ -228,7 +228,7 @@ func (s *Service) syncArtwork(ctx context.Context, l lib, scope []string) (bool,
 			rows.Close()
 			return false, err
 		}
-		if scan.InScope(dir+oneshot, scope) {
+		if scan.InScope(scan.SeriesPath(dir, oneshot), scope) {
 			ids = append(ids, id)
 		}
 	}

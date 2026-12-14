@@ -196,7 +196,7 @@ export const mockApi: Api = {
   createLibrary: (body) => {
     const l: Library = {
       id: newId("lib"), seriesCount: 0, bookCount: 0, sizeBytes: 0, lastScan: null, scanInterval: "daily", watch: false,
-      importComicInfo: true, importLocalArtwork: true, exclude: [], ...body,
+      importComicInfo: true, importLocalArtwork: true, rootOneshots: false, oneshotDirs: [], exclude: [], ...body,
     };
     db.libraries.push(l);
     return delay(l);

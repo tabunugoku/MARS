@@ -1317,6 +1317,10 @@ export interface components {
             watchError?: string;
             importComicInfo: boolean;
             importLocalArtwork: boolean;
+            /** @description When false (default), files directly in the library root are grouped into one series; when true, each root file is its own oneshot series */
+            rootOneshots: boolean;
+            /** @description Subfolders (relative to the library root, applied recursively) whose files are each treated as their own oneshot series */
+            oneshotDirs: string[];
             exclude: string[];
         };
         LibraryCreate: {
@@ -1329,6 +1333,8 @@ export interface components {
             importComicInfo?: boolean;
             /** @description Use cover/folder/poster .jpg/.jpeg/.png/.webp in a series folder as its cover */
             importLocalArtwork?: boolean;
+            rootOneshots?: boolean;
+            oneshotDirs?: string[];
             exclude?: string[];
         };
         LibraryUpdate: {
@@ -1339,6 +1345,8 @@ export interface components {
             importComicInfo?: boolean;
             /** @description Use cover/folder/poster .jpg/.jpeg/.png/.webp in a series folder as its cover */
             importLocalArtwork?: boolean;
+            rootOneshots?: boolean;
+            oneshotDirs?: string[];
             exclude?: string[];
         };
         /** @enum {string} */

@@ -42,9 +42,9 @@ export const folderTree: Record<string, string[]> = {
 export const unreadableFolders: string[] = ["/root"];
 
 export const libraries: Library[] = [
-  { id: "lib-manga", name: "マンガ", root: "/comics/manga", kind: "manga", seriesCount: 0, bookCount: 0, sizeBytes: 0, lastScan: daysAgo(0.1), scanInterval: "daily", watch: true, importComicInfo: true, importLocalArtwork: true, exclude: ["@eaDir", "#recycle"] },
-  { id: "lib-webtoon", name: "Webtoon", root: "/comics/webtoon", kind: "webtoon", seriesCount: 0, bookCount: 0, sizeBytes: 0, lastScan: daysAgo(1.2), scanInterval: "daily", watch: true, watchError: "ファイルの監視を始められませんでした（監視できるフォルダ数の上限）。定期スキャンを使ってください", importComicInfo: true, importLocalArtwork: false, exclude: [] },
-  { id: "lib-comics", name: "海外コミック", root: "/comics/western", kind: "comics", seriesCount: 0, bookCount: 0, sizeBytes: 0, lastScan: daysAgo(6), scanInterval: "weekly", watch: false, importComicInfo: true, importLocalArtwork: true, exclude: [] },
+  { id: "lib-manga", name: "マンガ", root: "/comics/manga", kind: "manga", seriesCount: 0, bookCount: 0, sizeBytes: 0, lastScan: daysAgo(0.1), scanInterval: "daily", watch: true, importComicInfo: true, importLocalArtwork: true, rootOneshots: false, oneshotDirs: [], exclude: ["@eaDir", "#recycle"] },
+  { id: "lib-webtoon", name: "Webtoon", root: "/comics/webtoon", kind: "webtoon", seriesCount: 0, bookCount: 0, sizeBytes: 0, lastScan: daysAgo(1.2), scanInterval: "daily", watch: true, watchError: "ファイルの監視を始められませんでした（監視できるフォルダ数の上限）。定期スキャンを使ってください", importComicInfo: true, importLocalArtwork: false, rootOneshots: false, oneshotDirs: [], exclude: [] },
+  { id: "lib-comics", name: "海外コミック", root: "/comics/western", kind: "comics", seriesCount: 0, bookCount: 0, sizeBytes: 0, lastScan: daysAgo(6), scanInterval: "weekly", watch: false, importComicInfo: true, importLocalArtwork: true, rootOneshots: false, oneshotDirs: [], exclude: [] },
 ];
 
 const mangaTitles = [

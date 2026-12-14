@@ -20,6 +20,7 @@ import (
 	"github.com/tabunugoku/mars/server/internal/ids"
 	"github.com/tabunugoku/mars/server/internal/library"
 	"github.com/tabunugoku/mars/server/internal/media"
+	"github.com/tabunugoku/mars/server/internal/scan"
 	"github.com/tabunugoku/mars/server/internal/task"
 )
 
@@ -62,7 +63,7 @@ func jsonText(v any) string {
 // hint the planner, which has no statistics, picks the full library indexes from
 // migration 0013 and reads every book row of the library: 110 ms per library on
 // the 37,000-book database instead of 8 ms.
-const libraryCols = `l.id, l.name, l.root, l.kind, l.scan_interval, l.watch, l.import_comicinfo, l.import_local_artwork, l.exclude, l.last_scan,
+const libraryCols = `l.id, l.name, l.root, l.kind, l.scan_interval, l.watch, l.import_comicinfo, l.import_local_artwork, l.root_oneshots, l.oneshot_dirs, l.exclude, l.last_scan,
 	(SELECT count(*) FROM series s INDEXED BY series_library WHERE s.library_id = l.id AND s.deleted_at IS NULL),
 	(SELECT count(*) FROM books b INDEXED BY books_library_live WHERE b.library_id = l.id AND b.deleted_at IS NULL),
 	(SELECT COALESCE(sum(size_bytes), 0) FROM books b INDEXED BY books_library_live WHERE b.library_id = l.id AND b.deleted_at IS NULL)`
@@ -71,11 +72,11 @@ type scanner interface{ Scan(...any) error }
 
 func scanLibrary(r scanner) (Library, error) {
 	var l Library
-	var kind, interval, exclude string
+	var kind, interval, oneshotDirs, exclude string
 	var last sql.NullString
-	err := r.Scan(&l.Id, &l.Name, &l.Root, &kind, &interval, &l.Watch, &l.ImportComicInfo, &l.ImportLocalArtwork, &exclude, &last,
+	err := r.Scan(&l.Id, &l.Name, &l.Root, &kind, &interval, &l.Watch, &l.ImportComicInfo, &l.ImportLocalArtwork, &l.RootOneshots, &oneshotDirs, &exclude, &last,
 		&l.SeriesCount, &l.BookCount, &l.SizeBytes)
-	l.Kind, l.ScanInterval, l.Exclude = LibraryKind(kind), ScanInterval(interval), strs(exclude)
+	l.Kind, l.ScanInterval, l.OneshotDirs, l.Exclude = LibraryKind(kind), ScanInterval(interval), strs(oneshotDirs), strs(exclude)
 	if last.Valid {
 		l.LastScan = &last.String
 	}
@@ -98,7 +99,7 @@ func (s *server) libraryView(ctx context.Context, l Library) Library {
 			watchErr = msg(ctx, code)
 		}
 	} else {
-		l.Root, l.Exclude = "", []string{}
+		l.Root, l.Exclude, l.OneshotDirs = "", []string{}, []string{}
 	}
 	l.WatchError = &watchErr
 	return l
@@ -204,11 +205,23 @@ func (s *server) CreateLibrary(ctx context.Context, req CreateLibraryRequestObje
 	if b.Watch != nil {
 		watch = *b.Watch
 	}
+	rootOneshots := false
+	if b.RootOneshots != nil {
+		rootOneshots = *b.RootOneshots
+	}
+	oneshotDirs := []string{}
+	if b.OneshotDirs != nil {
+		var bad string
+		oneshotDirs, bad = scan.NormalizeOneshotDirs(*b.OneshotDirs)
+		if bad != "" {
+			return CreateLibrary400JSONResponse{badRequest(ctx, "bad_request.oneshot_dir", bad)}, nil
+		}
+	}
 	id := ids.New()
 	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO libraries (id, name, root, kind, scan_interval, watch, import_comicinfo, import_local_artwork, exclude, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, root, string(b.Kind), string(interval), watch, importCI, importArt, jsonText(exclude), time.Now().UTC().Format(time.RFC3339Nano))
+		INSERT INTO libraries (id, name, root, kind, scan_interval, watch, import_comicinfo, import_local_artwork, root_oneshots, oneshot_dirs, exclude, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, root, string(b.Kind), string(interval), watch, importCI, importArt, rootOneshots, jsonText(oneshotDirs), jsonText(exclude), time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return CreateLibrary400JSONResponse{badRequest(ctx, "bad_request.root_taken")}, nil
@@ -263,6 +276,16 @@ func (s *server) UpdateLibrary(ctx context.Context, req UpdateLibraryRequestObje
 	}
 	if b.ImportLocalArtwork != nil {
 		set, args = append(set, "import_local_artwork = ?"), append(args, *b.ImportLocalArtwork)
+	}
+	if b.RootOneshots != nil {
+		set, args = append(set, "root_oneshots = ?"), append(args, *b.RootOneshots)
+	}
+	if b.OneshotDirs != nil {
+		oneshotDirs, bad := scan.NormalizeOneshotDirs(*b.OneshotDirs)
+		if bad != "" {
+			return UpdateLibrary400JSONResponse{badRequest(ctx, "bad_request.oneshot_dir", bad)}, nil
+		}
+		set, args = append(set, "oneshot_dirs = ?"), append(args, jsonText(oneshotDirs))
 	}
 	if b.Exclude != nil {
 		if bad := badPattern(*b.Exclude); bad != "" {

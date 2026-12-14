@@ -85,6 +85,9 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 		return b.Step(ctx)
 	}
 
+	var libName string
+	_ = db.QueryRowContext(ctx, `SELECT name FROM libraries WHERE id = ?`, libraryID).Scan(&libName)
+
 	type seriesRow struct {
 		id, dir, oneshot string
 		deleted, seen    bool
@@ -140,16 +143,24 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 		s := series[key]
 		switch {
 		case s == nil:
-			title := SeriesTitle(path.Base(fs.Dir))
-			if fs.Oneshot != "" {
+			var title string
+			switch {
+			case fs.Oneshot != "":
 				title = BookTitle(path.Base(fs.Oneshot))
+			case fs.Dir == "":
+				title = libName
+				if title == "" {
+					title = "."
+				}
+			default:
+				title = SeriesTitle(path.Base(fs.Dir))
 			}
 			s = &seriesRow{id: ids.New()}
 			if err := exec(`
 				INSERT INTO series (id, library_id, dir, oneshot_file, title, title_sort, reading_direction, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				s.id, libraryID, fs.Dir, fs.Oneshot, title, SortTitle(title), DirectionFor(kind), ts, ts); err != nil {
-				return st, fmt.Errorf("insert series %q: %w", fs.Dir+fs.Oneshot, err)
+				return st, fmt.Errorf("insert series %q: %w", SeriesPath(fs.Dir, fs.Oneshot), err)
 			}
 			series[key] = s
 			st.SeriesAdded++
@@ -220,11 +231,29 @@ func Sync(ctx context.Context, db *sql.DB, libraryID, kind string, listing Listi
 		}
 	}
 	for _, s := range series {
-		if !s.seen && !s.deleted && !unreachable(s.dir+s.oneshot) {
-			if err := exec(`UPDATE series SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, ts, s.id); err != nil {
+		sp := SeriesPath(s.dir, s.oneshot)
+		inScope := !(s.dir == "" && s.oneshot == "" && len(listing.Scope) > 0 && !listing.RootGroupScoped)
+		if s.dir == "" && s.oneshot == "" && listing.RootGroupScoped {
+			inScope = true
+		} else if !(s.dir == "" && s.oneshot == "") {
+			inScope = !unreachable(sp)
+		}
+		if !s.seen && !s.deleted && inScope {
+			// Guard against trashing a series that still has any live child book
+			// (e.g. an unreadable file whose stat failed), which would otherwise
+			// cascade-delete live books and reading progress on Empty Trash.
+			res, err := b.Exec(ctx, `UPDATE series SET deleted_at = ?
+				WHERE id = ? AND deleted_at IS NULL
+				  AND NOT EXISTS (SELECT 1 FROM books bk WHERE bk.series_id = series.id AND bk.deleted_at IS NULL)`, ts, s.id)
+			if err != nil {
 				return st, err
 			}
-			st.SeriesRemoved++
+			if err := b.Step(ctx); err != nil {
+				return st, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				st.SeriesRemoved++
+			}
 		}
 	}
 

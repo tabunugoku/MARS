@@ -21,7 +21,7 @@ func trashFixture(t *testing.T) (*env, Library) {
 		writeCBZ(t, filepath.Join(root, filepath.FromSlash(p)), map[string][]byte{"1.png": img})
 	}
 	var l Library
-	e.admin.json("POST", "/api/v1/libraries", map[string]any{"name": "T", "root": root, "kind": "manga"}, 201, &l)
+	e.admin.json("POST", "/api/v1/libraries", map[string]any{"name": "T", "root": root, "kind": "manga", "rootOneshots": true}, 201, &l)
 	e.waitTasks()
 	return e, l
 }

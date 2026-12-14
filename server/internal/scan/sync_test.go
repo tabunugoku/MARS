@@ -45,7 +45,8 @@ func TestWalkAndSync(t *testing.T) {
 	write(t, root, "@eaDir/x.cbz", "g")
 	write(t, root, "skipme/x.cbz", "h")
 
-	found, err := Walk(ctx, root, []string{"skipme"})
+	oneshotOpts := Options{RootOneshots: true}
+	found, err := WalkWithOptions(ctx, root, []string{"skipme"}, oneshotOpts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,7 @@ func TestWalkAndSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Remove(oneshot)
-	found, _ = Walk(ctx, root, []string{"skipme"})
+	found, _ = WalkWithOptions(ctx, root, []string{"skipme"}, oneshotOpts)
 	st, err = Sync(ctx, d, "L", "manga", found, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +126,7 @@ func TestWalkAndSync(t *testing.T) {
 	if err := os.Chtimes(oneshot, before.ModTime(), before.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	found, _ = Walk(ctx, root, []string{"skipme"})
+	found, _ = WalkWithOptions(ctx, root, []string{"skipme"}, oneshotOpts)
 	st, err = Sync(ctx, d, "L", "manga", found, time.Now())
 	if err != nil {
 		t.Fatal(err)
