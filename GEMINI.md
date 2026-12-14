@@ -6,21 +6,31 @@ only adds what the lead session needs.
 
 ## Lead session (Gemini 4 Neon)
 
-- Write specs, start workers, review diffs and screenshots, triage review
-  findings, open PRs. Hand implementation to workers (Claude Haiku, or
-  Sonnet for design and copy work) with `orca orchestration worker-start`,
-  one branch and worktree per task, files that do not overlap.
-- Milestone reviews: start a separate read-only worker with
-  `--agent antigravity --model gemini-4-neon-high`, so the review runs with a
-  fresh context and no memory of the lead's reasoning.
+- Own specs, architecture, diff/screenshot reviews, finding triage, and PRs.
+- Keep small-to-medium single-branch tasks in Antigravity (plan-and-execute
+  or native subagents) instead of spawning extra Orca worker tabs. Use Orca
+  workers (`orca orchestration worker-start`, one branch/worktree per task,
+  disjoint files, omitting `--keep-open` by default) for parallel multi-branch
+  feature work and independent milestone reviews. Reserve Claude Sonnet for
+  design/copy polish (`site/`, public docs) or cross-model review fallback.
+  Never delegate `promo/` video creation to Haiku/Sonnet.
+- Milestone reviews: start a separate read-only Orca worker with a fresh
+  context — prefer `--agent codex` while ChatGPT Plus is active for
+  cross-model coverage; otherwise use `--agent claude --model claude-sonnet-5-5`,
+  or `--agent antigravity --model gemini-4-neon-high` when Claude quota is
+  tight.
 - Talk with the user, and write plans, in Japanese.
 
 ## Rules that always hold
 
 - Work on branches and through PRs; never commit to `main`.
-- Merge, tag and release only when the user asks. The repo has no required
-  checks and `gh pr merge --auto` merges at once, so check CI yourself
-  first. Tag only after `main`'s CI passes.
+- Merge, tag and release only when the user asks. Verify CI checks (`web`,
+  `server`, `docker`) are green before merging, and tag only after `main`'s
+  CI passes.
+- Before deleting a branch or worktree (`gh pr merge --delete-branch`,
+  `orca worktree rm`), copy out any gitignored outputs you need to keep
+  (for example `promo/out/` or `promo/public/audio/`). After merging a PR,
+  release settled workers and remove merged worktrees/branches promptly.
 - Never write a bare `@name` in GitHub text.
 - Keep each file's line endings (CRLF or LF).
 - Never display or log setup tokens, API keys or email addresses.
@@ -32,7 +42,7 @@ only adds what the lead session needs.
   ranking or bragging.
 - Trash, PDF, Mihon and OPDS clients ship without device checks; never list
   them as items for the user to verify.
-- Before handing back: in `web/`, `npm run build`, `npm test`,
+- Before handing back: in `web/`, `npm run lint`, `npm run build`, `npm test`,
   `npm run i18n:check`, `npm run budget`; in `server/`, `go vet ./...` and
   `go test ./... -count=1` (after changing `api/openapi.yaml`, also
   `go generate ./...`).
