@@ -30,17 +30,23 @@ a `code` and a message in the request's `Accept-Language`, and
 
 ## Working agreement
 
-- **Gemini 4 Neon** (lead session, Antigravity `agy`) owns design tokens,
-  shared components, the reader's interaction model, screen specs
-  (`docs/dev/screens/`), integration and review. It writes specs and
-  reviews diffs; it does not do large implementation itself.
-- **Haiku** subagents implement one screen each from its spec. A Haiku task
-  edits only the files its spec lists. It reads
-  `.claude/skills/mars-design/SKILL.md` first and follows it. Work that needs
-  design or copy judgement (the site, the promo video) may go to **Sonnet**.
-- **Adversarial reviews** at milestones are run by Gemini 4 Neon in a
-  separate session with a fresh context (an Orca worker, `--agent antigravity`),
-  read-only. The lead triages the findings; fixes go back to Haiku.
+- **Gemini 4 Neon** (lead session, Antigravity `agy`) owns architecture, design
+  tokens, shared components, the reader's interaction model, screen specs
+  (`docs/dev/screens/`), integration, triage and PRs.
+- **Implementation**: routine Go/React/test work runs in Antigravity (the
+  lead's plan-and-execute flow or native subagents for single-branch tasks;
+  Orca workers for parallel multi-branch work) to avoid exhausting Claude
+  weekly limits. Every UI task reads `.claude/skills/mars-design/SKILL.md`
+  first and follows it (also exposed to Antigravity via `.agents/skills.json`).
+  **Claude Sonnet** is used selectively when design or public copy judgement
+  is needed (`site/`, public docs). The promo video (`promo/`) stays with
+  Gemini 4 Neon (no Haiku/Sonnet).
+- **Adversarial reviews** at milestones run in a separate read-only Orca
+  worker with a fresh context: **Codex** (`--agent codex`) is the primary
+  cross-model reviewer while active; if unavailable, fall back to **Claude
+  Sonnet** (`--agent claude --model claude-sonnet-5-5`) or a separate
+  fresh-context **Gemini 4 Neon** (`--agent antigravity --model gemini-4-neon-high`).
+  The lead triages findings and coordinates fixes.
 
 ## Commands (run in `web/`)
 
