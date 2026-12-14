@@ -246,7 +246,8 @@ func (s *server) SetGlobalReaderPrefs(ctx context.Context, req SetGlobalReaderPr
 	if b == nil {
 		return SetGlobalReaderPrefs400JSONResponse{badRequest(ctx, "bad_request.body_missing")}, nil
 	}
-	if !b.Direction.Valid() || !b.Spread.Valid() || !b.Fit.Valid() || !b.Bg.Valid() {
+	if !b.Direction.Valid() || !b.Spread.Valid() || !b.Fit.Valid() || !b.Bg.Valid() ||
+		(b.TapTurn != nil && !b.TapTurn.Valid()) || (b.VolumeTurn != nil && !b.VolumeTurn.Valid()) {
 		return SetGlobalReaderPrefs400JSONResponse{badRequest(ctx, "bad_request.reader_prefs")}, nil
 	}
 	target := ""

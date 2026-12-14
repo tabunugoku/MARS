@@ -9,10 +9,11 @@ import {
   Minimize,
   EyeOff,
 } from "@keyline-icons/react";
-import { api, useApi, effectivePrefs, errorMessage, getBookPrefs, getGlobalPrefs, getSeriesPrefs, loadReaderPrefs, scopeOf, setBookPrefs, setSeriesPrefs, subscribeReaderPrefs, type Book, type Page, type ReaderPrefs, type ReaderScope, type ReadingDirection, type SeriesReaderPrefs } from "@/api";
+import { activeProfile, api, useApi, effectivePrefs, errorMessage, getBookPrefs, getGlobalPrefs, getSeriesPrefs, loadReaderPrefs, scopeOf, setBookPrefs, setGlobalPrefs, setSeriesPrefs, subscribeReaderPrefs, type Book, type GlobalReaderPrefs, type Page, type ReaderPrefs, type ReaderScope, type ReadingDirection, type SeriesReaderPrefs, type TapTurn, type VolumeTurn } from "@/api";
 import { toast } from "@yusufceng1z/ding-react";
 import { typeClass } from "@/lib/type-scale";
 import { fontWeights } from "@/lib/font-weight";
+import { resolveTapAction, resolveVolumeKey } from "@/lib/reader-controls";
 import { cn } from "@/lib/utils";
 import { BrandAction } from "@/components/media/brand-action";
 import { usePageSwipe } from "./use-page-swipe";
@@ -280,16 +281,22 @@ function ReaderBody({
 }) {
   // The global reader settings are the master; the series and this volume
   // can each keep their own (volume > series > global), chosen in 表示設定.
-  const [globalPrefs] = useState(getGlobalPrefs);
+  const [profile, setProfile] = useState(activeProfile);
+  const [globalPrefs, setGlobalState] = useState(getGlobalPrefs);
   const [seriesPrefs, setSeriesState] = useState<SeriesReaderPrefs>(() => getSeriesPrefs(book.seriesId));
   const [bookPrefs, setBookState] = useState<SeriesReaderPrefs>(() => getBookPrefs(book.id));
   const scope = scopeOf(seriesPrefs, bookPrefs);
   const prefs = useMemo(() => effectivePrefs(seriesPrefs, bookPrefs, globalPrefs, defaultDirection), [seriesPrefs, bookPrefs, globalPrefs, defaultDirection]);
+  const isMobile = profile === "mobile";
+  const tapTurn: TapTurn = globalPrefs.tapTurn ?? "right";
+  const volumeTurn: VolumeTurn = globalPrefs.volumeTurn ?? "off";
   // The screen follows the shared cache: a change shows at once, and a
   // refused save rolls back here too, even if another reader made it.
   useEffect(
     () =>
       subscribeReaderPrefs(() => {
+        setProfile(activeProfile());
+        setGlobalState(getGlobalPrefs());
         setSeriesState(getSeriesPrefs(book.seriesId));
         setBookState(getBookPrefs(book.id));
       }),
@@ -299,6 +306,9 @@ function ReaderBody({
   const saveError = (err: unknown) => toast.error(translate(m, "prefsSaveFailed", { error: errorMessage(err) }));
   const saveSeries = (p: SeriesReaderPrefs) => void setSeriesPrefs(book.seriesId, p).catch(saveError);
   const saveBook = (p: SeriesReaderPrefs) => void setBookPrefs(book.id, p).catch(saveError);
+  const changeMobileControls = (patch: Partial<Pick<GlobalReaderPrefs, "tapTurn" | "volumeTurn">>) => {
+    void setGlobalPrefs({ ...getGlobalPrefs("mobile"), ...patch }, "mobile").catch(saveError);
+  };
   const changeScope = (s: ReaderScope) => {
     if (s === scope) return;
     if (s === "book") return saveBook({ mode: "custom", prefs });
@@ -376,15 +386,15 @@ function ReaderBody({
       const el = stageRef.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const t = axis === "x" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
-      if (t > 0.3 && t < 0.7) return setChrome((c) => !c);
-      // Zones follow the reading direction: in RTL the left side advances.
-      const towardStart = t <= 0.3;
-      const delta: 1 | -1 = axis === "y" ? (towardStart ? -1 : 1) : forward === -1 ? (towardStart ? 1 : -1) : towardStart ? -1 : 1;
-      swipe.turn(delta);
+      // Mobile tap zones always use left/right (X) so the configured tap side
+      // works consistently in vertical paged mode as well as horizontal.
+      const t = isMobile || axis === "x" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+      const action = resolveTapAction({ t, axis, forward, isMobile, tapTurn });
+      if (action === "chrome") return setChrome((c) => !c);
+      swipe.turn(action);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [axis, forward],
+    [axis, forward, isMobile, tapTurn],
   );
 
   const swipe = usePageSwipe({
@@ -408,15 +418,17 @@ function ReaderBody({
       // Page keys yield to focused controls and open panels (radios, slider, buttons keep their own keys).
       if (webtoon || panel !== "none") return;
       if ((e.target as HTMLElement)?.closest("input,textarea,select,button,a,[role=slider],[role=radio]")) return;
-      let d: 0 | 1 | -1 = 0;
-      if (k === " " || k === "PageDown") d = 1;
-      else if (k === "PageUp") d = -1;
-      else if (k === "ArrowRight") d = axis === "x" ? (forward === 1 ? 1 : -1) : 0;
-      else if (k === "ArrowLeft") d = axis === "x" ? (forward === 1 ? -1 : 1) : 0;
-      else if (k === "ArrowDown") d = axis === "y" ? 1 : 0;
-      else if (k === "ArrowUp") d = axis === "y" ? -1 : 0;
-      else if (k === "Home") return navigated(), setVi(0);
-      else if (k === "End") return navigated(), setVi(views.length - 1);
+      let d: 0 | 1 | -1 = resolveVolumeKey(k, isMobile, volumeTurn);
+      if (d === 0) {
+        if (k === " " || k === "PageDown") d = 1;
+        else if (k === "PageUp") d = -1;
+        else if (k === "ArrowRight") d = axis === "x" ? (forward === 1 ? 1 : -1) : 0;
+        else if (k === "ArrowLeft") d = axis === "x" ? (forward === 1 ? -1 : 1) : 0;
+        else if (k === "ArrowDown") d = axis === "y" ? 1 : 0;
+        else if (k === "ArrowUp") d = axis === "y" ? -1 : 0;
+        else if (k === "Home") return navigated(), setVi(0);
+        else if (k === "End") return navigated(), setVi(views.length - 1);
+      }
       if (d) {
         e.preventDefault();
         swipe.turn(d);
@@ -424,7 +436,7 @@ function ReaderBody({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [axis, forward, views.length, panel, onExit, swipe, webtoon, navigated]);
+  }, [axis, forward, isMobile, volumeTurn, views.length, panel, onExit, swipe, webtoon, navigated]);
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -587,7 +599,18 @@ function ReaderBody({
           onClose={() => setPanel("none")}
         />
       )}
-      <ReaderSettings open={panel === "settings"} scope={scope} prefs={prefs} onScope={changeScope} onChange={changePrefs} onClose={() => setPanel("none")} />
+      <ReaderSettings
+        open={panel === "settings"}
+        scope={scope}
+        prefs={prefs}
+        isMobile={isMobile}
+        tapTurn={tapTurn}
+        volumeTurn={volumeTurn}
+        onScope={changeScope}
+        onChange={changePrefs}
+        onMobileControl={changeMobileControls}
+        onClose={() => setPanel("none")}
+      />
     </div>
   );
 }

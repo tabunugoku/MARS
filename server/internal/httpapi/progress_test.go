@@ -233,12 +233,17 @@ func TestReaderPrefs(t *testing.T) {
 
 	// The mobile profile is its own row: saving one leaves the other alone.
 	e.admin.json("PUT", "/api/v1/me/reader-prefs/global?profile=mobile",
-		map[string]any{"direction": "series", "spread": "off", "fit": "screen", "bg": "black", "splitWide": true}, 204, nil)
+		map[string]any{"direction": "series", "spread": "off", "fit": "screen", "bg": "black", "splitWide": true, "tapTurn": "left", "volumeTurn": "down"}, 204, nil)
+	e.admin.json("PUT", "/api/v1/me/reader-prefs/global?profile=mobile",
+		map[string]any{"direction": "series", "spread": "off", "fit": "screen", "bg": "black", "tapTurn": "middle"}, 400, nil)
+	e.admin.json("PUT", "/api/v1/me/reader-prefs/global?profile=mobile",
+		map[string]any{"direction": "series", "spread": "off", "fit": "screen", "bg": "black", "volumeTurn": "sideways"}, 400, nil)
 	e.admin.json("PUT", "/api/v1/me/reader-prefs/global?profile=tablet",
 		map[string]any{"direction": "series", "spread": "off", "fit": "screen", "bg": "black"}, 400, nil)
 	all = ReaderPrefsAll{}
 	e.admin.json("GET", "/api/v1/me/reader-prefs", nil, 200, &all)
-	if m := all.GlobalMobile; m == nil || m.Spread != GlobalReaderPrefsSpreadOff || m.SplitWide == nil || !*m.SplitWide {
+	if m := all.GlobalMobile; m == nil || m.Spread != GlobalReaderPrefsSpreadOff || m.SplitWide == nil || !*m.SplitWide ||
+		m.TapTurn == nil || *m.TapTurn != GlobalReaderPrefsTapTurnLeft || m.VolumeTurn == nil || *m.VolumeTurn != GlobalReaderPrefsVolumeTurnDown {
 		t.Fatalf("mobile profile %+v", m)
 	}
 	if all.Global.Spread != GlobalReaderPrefsSpreadOn || all.Global.SplitWide != nil {
