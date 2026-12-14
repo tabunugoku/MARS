@@ -54,9 +54,21 @@ func (s *server) querySeries(ctx context.Context, p ListSeriesParams, libraryIDs
 	var where []string
 	var args []any
 	if len(libraryIDs) > 0 {
-		where = append(where, `s.library_id IN (`+placeholders(len(libraryIDs))+`)`)
+		seen := make(map[string]struct{}, len(libraryIDs))
+		uniq := make([]string, 0, len(libraryIDs))
 		for _, id := range libraryIDs {
-			args = append(args, id)
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				uniq = append(uniq, id)
+			}
+		}
+		if len(uniq) == 1 {
+			where, args = append(where, `s.library_id = ?`), append(args, uniq[0])
+		} else {
+			where = append(where, `s.library_id IN (`+placeholders(len(uniq))+`)`)
+			for _, id := range uniq {
+				args = append(args, id)
+			}
 		}
 	} else if p.LibraryId != nil {
 		where, args = append(where, `s.library_id = ?`), append(args, *p.LibraryId)
@@ -178,7 +190,14 @@ func (s *server) querySeries(ctx context.Context, p ListSeriesParams, libraryIDs
 		tail += ` LIMIT -1 OFFSET ?`
 		args = append(args, *offset)
 	}
-	out, err := s.listSeries(ctx, cond, tail, args...)
+	// Global unfiltered paged title listings use the partial title index so
+	// SQLite walks in sort order instead of picking a library index and
+	// sorting the whole catalog (see GetDashboard's shelf comment below).
+	index := ""
+	if isTitleSort && cond == "" && limit != nil && seesAllLibraries(ctx) {
+		index = "series_title_sort"
+	}
+	out, err := s.listSeriesIndexed(ctx, index, cond, tail, args...)
 	if err != nil {
 		return nil, 0, err
 	}
