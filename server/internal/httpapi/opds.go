@@ -395,7 +395,7 @@ func (s *server) opdsLatestBooks(w http.ResponseWriter, r *http.Request) {
 func (s *server) opdsLibraries(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cond, args := libScope(ctx, "l.id")
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+libraryCols+` FROM libraries l WHERE `+cond+` ORDER BY l.name, l.id`, args...)
+	rows, err := s.DB.QueryContext(ctx, `SELECT l.id, l.name FROM libraries l WHERE `+cond+` ORDER BY l.name, l.id`, args...)
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return
@@ -403,12 +403,12 @@ func (s *server) opdsLibraries(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	entries := []opdsEntry{}
 	for rows.Next() {
-		l, err := scanLibrary(rows)
-		if err != nil {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
 			writeError(ctx, w, http.StatusInternalServerError, "server.error")
 			return
 		}
-		entries = append(entries, opdsNavEntry("urn:mars:library:"+l.Id, l.Name, "/opds/v1.2/libraries/"+l.Id, opdsNavType))
+		entries = append(entries, opdsNavEntry("urn:mars:library:"+id, name, "/opds/v1.2/libraries/"+id, opdsNavType))
 	}
 	if rows.Err() != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
@@ -421,7 +421,9 @@ func (s *server) opdsLibraries(w http.ResponseWriter, r *http.Request) {
 func (s *server) opdsLibrary(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("libraryId")
-	l, err := s.getLibrary(ctx, id)
+	cond, args := libScope(ctx, "l.id")
+	var name string
+	err := s.DB.QueryRowContext(ctx, `SELECT l.name FROM libraries l WHERE l.id = ? AND `+cond, append([]any{id}, args...)...).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(ctx, w, http.StatusNotFound, "not_found.library")
 		return
@@ -435,21 +437,21 @@ func (s *server) opdsLibrary(w http.ResponseWriter, r *http.Request) {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return
 	}
-	s.writeFeed(ctx, w, opdsFeedSpec{id: "urn:mars:library:" + id, title: l.Name,
+	s.writeFeed(ctx, w, opdsFeedSpec{id: "urn:mars:library:" + id, title: name,
 		kind: "navigation", path: "/opds/v1.2/libraries/" + id, page: opdsPageOf(r), more: more},
 		opdsSeriesEntries(xs))
 }
 
 func (s *server) opdsCollections(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	cs, err := s.collections(ctx, "")
+	cs, err := s.collectionHeaders(ctx, "")
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return
 	}
 	entries := make([]opdsEntry, 0, len(cs))
 	for _, c := range cs {
-		entries = append(entries, opdsNavEntry("urn:mars:collection:"+c.Id, c.Name, "/opds/v1.2/collections/"+c.Id, opdsNavType))
+		entries = append(entries, opdsNavEntry("urn:mars:collection:"+c.ID, c.Name, "/opds/v1.2/collections/"+c.ID, opdsNavType))
 	}
 	s.writeFeed(ctx, w, opdsFeedSpec{id: "urn:mars:feed:collections", title: msg(ctx, "opds.collections"),
 		kind: "navigation", path: "/opds/v1.2/collections"}, entries)
@@ -458,7 +460,7 @@ func (s *server) opdsCollections(w http.ResponseWriter, r *http.Request) {
 func (s *server) opdsCollection(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("collectionId")
-	cs, err := s.collections(ctx, " WHERE id = ?", id)
+	cs, err := s.collectionHeaders(ctx, id)
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return
@@ -488,14 +490,14 @@ func (s *server) opdsCollection(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) opdsReadLists(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	ls, err := s.readLists(ctx, "")
+	ls, err := s.readListHeaders(ctx, "")
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return
 	}
 	entries := make([]opdsEntry, 0, len(ls))
 	for _, l := range ls {
-		entries = append(entries, opdsNavEntry("urn:mars:readlist:"+l.Id, l.Name, "/opds/v1.2/readlists/"+l.Id, opdsAcqType))
+		entries = append(entries, opdsNavEntry("urn:mars:readlist:"+l.ID, l.Name, "/opds/v1.2/readlists/"+l.ID, opdsAcqType))
 	}
 	s.writeFeed(ctx, w, opdsFeedSpec{id: "urn:mars:feed:readlists", title: msg(ctx, "opds.readlists"),
 		kind: "navigation", path: "/opds/v1.2/readlists"}, entries)
@@ -504,7 +506,7 @@ func (s *server) opdsReadLists(w http.ResponseWriter, r *http.Request) {
 func (s *server) opdsReadList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("readListId")
-	ls, err := s.readLists(ctx, " WHERE id = ?", id)
+	ls, err := s.readListHeaders(ctx, id)
 	if err != nil {
 		writeError(ctx, w, http.StatusInternalServerError, "server.error")
 		return

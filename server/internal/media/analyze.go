@@ -181,7 +181,7 @@ func AnalyzeCover(ctx context.Context, path archive.Path, coverPage int) (Analys
 			return Analysis{}, fmt.Errorf("media: page %d not found while reading archive", i+1)
 		}
 	}
-	return Analysis{Format: format, Pages: pages, ComicInfo: ciBytes, Cover: cover, CoverPage: coverIdx + 1}, nil
+	return Analysis{Format: format, Pages: pages, ComicInfo: ciBytes, Cover: cover, CoverPage: coverIdx + 1, RandomAccess: a.RandomAccess()}, nil
 }
 
 // readPageConfig reads the header of one page entry and checks its limits.

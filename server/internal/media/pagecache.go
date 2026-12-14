@@ -28,6 +28,7 @@ const (
 	staleTmp    = time.Hour
 
 	defaultExtractions = 2
+	reconcileInterval  = 5 * time.Minute
 )
 
 // PageCache keeps extracted pages on disk for archives without cheap random
@@ -44,12 +45,29 @@ type PageCache struct {
 	mu    sync.Mutex
 	books map[string]*bookLock
 	sem   chan struct{} // extraction slots, created on first use under mu
+
+	// In-memory per-book size and last-use accounting, avoiding full-cache
+	// directory walks on every miss. Reconciled against disk on first use and
+	// periodically thereafter.
+	acctMu        sync.Mutex
+	acctReady     bool
+	acct          map[string]bookAcct
+	acctTotal     int64
+	reserved      int64
+	lastReconcile time.Time
 }
 
-// bookLock serialises extraction for one book. refs counts the holders and
-// waiters so the entry can be removed from the map when nobody uses it.
+type bookAcct struct {
+	size   int64
+	used   time.Time
+	dirMod time.Time
+}
+
+// bookLock serialises extraction for one book with a context-selectable
+// 1-buffered permit channel. refs counts holders and waiters so the entry
+// can be removed from the map when nobody uses it.
 type bookLock struct {
-	mu   sync.Mutex
+	ch   chan struct{}
 	refs int
 }
 
@@ -59,44 +77,83 @@ type bookLock struct {
 // held, so eviction cannot delete it between validation and open. The caller
 // must close it.
 func (c *PageCache) Open(ctx context.Context, bookID, key string, archivePath archive.Path, pages []Page, n int) (*os.File, error) {
-	if !bookIDPattern.MatchString(bookID) {
-		return nil, fmt.Errorf("media: invalid book id %q", bookID)
-	}
 	if n < 1 || n > len(pages) {
 		return nil, fmt.Errorf("media: page %d out of range 1..%d", n, len(pages))
 	}
-	// The page list is part of the key: a new analysis of the same file can
-	// change what a page number holds (a PDF page that was served as its
+	digest := PagesHash(pages)
+	drawn := drawnBook(archivePath, pages)
+	return c.OpenWithLoader(ctx, bookID, key, digest, drawn, archivePath, n, pages[n-1].Entry, func(context.Context) ([]Page, error) {
+		return pages, nil
+	})
+}
+
+// OpenWithLoader is Open when the caller already has the book's persisted
+// manifest digest, drawn-page flag, and requested page's entry name. Warm
+// cache hits and single drawn PDF page misses return without calling loadPages.
+func (c *PageCache) OpenWithLoader(
+	ctx context.Context,
+	bookID, versionKey, pagesDigest string,
+	drawn bool,
+	archivePath archive.Path,
+	n int,
+	pageEntry string,
+	loadPages func(context.Context) ([]Page, error),
+) (*os.File, error) {
+	if !bookIDPattern.MatchString(bookID) {
+		return nil, fmt.Errorf("media: invalid book id %q", bookID)
+	}
+	if n < 1 {
+		return nil, fmt.Errorf("media: page %d out of range", n)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// The page list digest is part of the key: a new analysis of the same file
+	// can change what a page number holds (a PDF page that was served as its
 	// JPEG and is drawn now), and a cached page must not outlive that.
-	key += "-" + pagesHash(pages)
-	unlock := c.lockBook(bookID)
+	key := versionKey + "-" + pagesDigest
+	unlock, err := c.lockBook(ctx, bookID)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 
-	if drawnBook(archivePath, pages) {
-		return c.openPage(ctx, bookID, key, archivePath, pages, n)
+	if drawn {
+		return c.openPage(ctx, bookID, key, archivePath, n, pageEntry, loadPages)
 	}
 
 	bookDir := filepath.Join(c.Dir, bookID)
+	pagePath := filepath.Join(bookDir, strconv.Itoa(n))
 	// A valid dir without the page was filled one page at a time (an earlier
 	// analysis had drawn pages), so it is extracted again in full.
-	if c.valid(bookDir, key) && fileExists(filepath.Join(bookDir, strconv.Itoa(n))) {
+	if c.valid(bookDir, key) && fileExists(pagePath) {
 		now := time.Now()
 		if err := os.Chtimes(filepath.Join(bookDir, keyFileName), now, now); err != nil {
 			return nil, err
 		}
-	} else if err := c.extract(ctx, bookID, key, archivePath, pages); err != nil {
-		return nil, err
+		c.touchBook(bookID, now)
+	} else {
+		pages, err := loadPages(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if n > len(pages) {
+			return nil, fmt.Errorf("media: page %d out of range 1..%d", n, len(pages))
+		}
+		if err := c.extract(ctx, bookID, key, archivePath, pages); err != nil {
+			return nil, err
+		}
 	}
 
-	f, err := os.Open(filepath.Join(bookDir, strconv.Itoa(n)))
+	f, err := os.Open(pagePath)
 	if err != nil {
 		return nil, fmt.Errorf("media: page %d not cached: %w", n, err)
 	}
 	return f, nil
 }
 
-// pagesHash identifies the page list: each page's number and entry name.
-func pagesHash(pages []Page) string {
+// PagesHash identifies the page list: each page's number and entry name.
+func PagesHash(pages []Page) string {
 	h := sha256.New()
 	for _, p := range pages {
 		fmt.Fprintf(h, "%d\x00%s\x00", p.Number, p.Entry)
@@ -104,11 +161,9 @@ func pagesHash(pages []Page) string {
 	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
-// drawnBook reports whether the book is a PDF with pages drawn by pdfium. Such
-// a book is cached one page at a time (see openPage); any other book is
-// extracted whole.
-func drawnBook(archivePath archive.Path, pages []Page) bool {
-	if f, ok := archive.FormatOf(archivePath.Rel); !ok || f != archive.PDF {
+// HasDrawnPages reports whether a book of format has any PDF page rendered by pdfium.
+func HasDrawnPages(format archive.Format, pages []Page) bool {
+	if format != archive.PDF {
 		return false
 	}
 	for _, p := range pages {
@@ -119,11 +174,29 @@ func drawnBook(archivePath archive.Path, pages []Page) bool {
 	return false
 }
 
+// drawnBook reports whether the book is a PDF with pages drawn by pdfium. Such
+// a book is cached one page at a time (see openPage); any other book is
+// extracted whole.
+func drawnBook(archivePath archive.Path, pages []Page) bool {
+	f, ok := archive.FormatOf(archivePath.Rel)
+	if !ok {
+		return false
+	}
+	return HasDrawnPages(f, pages)
+}
+
 // openPage is Open for a book with drawn pages. Each page is written the first
 // time it is asked for: a drawn page is rendered alone, and the image pages
 // are extracted in one walk that never draws anything. The caller holds the
 // book's lock.
-func (c *PageCache) openPage(ctx context.Context, bookID, key string, archivePath archive.Path, pages []Page, n int) (*os.File, error) {
+func (c *PageCache) openPage(
+	ctx context.Context,
+	bookID, key string,
+	archivePath archive.Path,
+	n int,
+	pageEntry string,
+	loadPages func(context.Context) ([]Page, error),
+) (*os.File, error) {
 	bookDir := filepath.Join(c.Dir, bookID)
 	pagePath := filepath.Join(bookDir, strconv.Itoa(n))
 	if c.valid(bookDir, key) {
@@ -131,17 +204,30 @@ func (c *PageCache) openPage(ctx context.Context, bookID, key string, archivePat
 		if err := os.Chtimes(filepath.Join(bookDir, keyFileName), now, now); err != nil {
 			return nil, err
 		}
-	} else if err := resetBookDir(c.Dir, bookDir, key); err != nil {
-		return nil, err
+		c.touchBook(bookID, now)
+	} else {
+		if err := resetBookDir(c.Dir, bookDir, key); err != nil {
+			return nil, err
+		}
+		c.setBookSize(bookID, int64(len(key)), time.Now())
 	}
 
 	if !fileExists(pagePath) {
-		if pdfPage, drawn := archive.RenderedPDFPage(pages[n-1].Entry); drawn {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if pdfPage, drawn := archive.RenderedPDFPage(pageEntry); drawn {
 			if err := c.drawPage(ctx, bookID, bookDir, archivePath, n, pdfPage); err != nil {
 				return nil, err
 			}
-		} else if err := c.extractImages(ctx, bookID, bookDir, archivePath, pages); err != nil {
-			return nil, err
+		} else {
+			pages, err := loadPages(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.extractImages(ctx, bookID, bookDir, archivePath, pages); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -172,7 +258,9 @@ func resetBookDir(cacheDir, bookDir, key string) error {
 // stores it as bookDir/<n>, n being the book's page number. It makes room
 // first, and gives the render ExtractTimeout. The caller holds the book's lock.
 func (c *PageCache) drawPage(ctx context.Context, bookID, bookDir string, archivePath archive.Path, n, pdfPage int) error {
-	c.evict(bookID, 4<<20)
+	unreserve := c.reserveAndEvict(bookID, 4<<20)
+	defer unreserve()
+
 	ctx, cancel := context.WithTimeout(ctx, ExtractTimeout)
 	defer cancel()
 	data, err := archive.RenderPDFPage(ctx, archivePath, pdfPage)
@@ -184,14 +272,20 @@ func (c *PageCache) drawPage(ctx context.Context, bookID, bookDir string, archiv
 	}
 	// The pages already kept count too: a book read page by page must stay
 	// within the same budget as one extracted whole.
-	used, err := dirSize(bookDir)
+	used, err := c.bookUsedSize(bookID, bookDir)
 	if err != nil {
 		return err
 	}
 	if used+int64(len(data)) > MaxExtractedBook {
 		return ErrCacheTooBig
 	}
-	return writeFileAtomic(bookDir, strconv.Itoa(n), data)
+	if err := writeFileAtomic(bookDir, strconv.Itoa(n), data); err != nil {
+		return err
+	}
+	c.addBookSize(bookID, int64(len(data)), time.Now())
+	unreserve()
+	c.evictIfOver(bookID)
+	return nil
 }
 
 // extractImages writes every image page of a PDF book that is not cached yet,
@@ -221,15 +315,24 @@ func (c *PageCache) extractImages(ctx context.Context, bookID, bookDir string, a
 	if err != nil {
 		return err
 	}
-	c.evict(bookID, info.Size())
-	used, err := dirSize(bookDir)
+	unreserve := c.reserveAndEvict(bookID, info.Size())
+	defer unreserve()
+
+	used, err := c.bookUsedSize(bookID, bookDir)
 	if err != nil {
 		return err
 	}
-	if _, err := writePages(ctx, bookDir, archivePath, missing, true, used); err != nil {
+	_, added, err := writePages(ctx, bookDir, archivePath, missing, true, used)
+	if err != nil {
+		// Some pages may have been atomically renamed before failure; sync size.
+		if sz, serr := dirSize(bookDir); serr == nil {
+			c.setBookSize(bookID, sz, time.Now())
+		}
 		return err
 	}
-	c.evict(bookID, 0)
+	c.addBookSize(bookID, added, time.Now())
+	unreserve()
+	c.evictIfOver(bookID)
 	return nil
 }
 
@@ -258,22 +361,33 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// lockBook takes the per-book lock and returns the function that releases it.
-func (c *PageCache) lockBook(id string) func() {
+// lockBook takes the per-book permit and returns the function that releases it.
+// If ctx ends while waiting, the waiter drops its reference and returns ctx.Err().
+func (c *PageCache) lockBook(ctx context.Context, id string) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	bl := c.ref(id)
-	bl.mu.Lock()
-	return c.unlocker(id, bl)
+	select {
+	case bl.ch <- struct{}{}:
+		return c.unlocker(id, bl), nil
+	case <-ctx.Done():
+		c.unref(id, bl)
+		return nil, ctx.Err()
+	}
 }
 
-// tryLockBook takes the per-book lock without waiting. ok is false when another
-// request holds it; in that case there is nothing to release.
+// tryLockBook takes the per-book permit without waiting. ok is false when
+// another request holds it; in that case there is nothing to release.
 func (c *PageCache) tryLockBook(id string) (unlock func(), ok bool) {
 	bl := c.ref(id)
-	if !bl.mu.TryLock() {
+	select {
+	case bl.ch <- struct{}{}:
+		return c.unlocker(id, bl), true
+	default:
 		c.unref(id, bl)
 		return nil, false
 	}
-	return c.unlocker(id, bl), true
 }
 
 // ref registers a holder or waiter for the book's lock entry.
@@ -285,7 +399,7 @@ func (c *PageCache) ref(id string) *bookLock {
 	}
 	bl := c.books[id]
 	if bl == nil {
-		bl = &bookLock{}
+		bl = &bookLock{ch: make(chan struct{}, 1)}
 		c.books[id] = bl
 	}
 	bl.refs++
@@ -304,7 +418,7 @@ func (c *PageCache) unref(id string, bl *bookLock) {
 
 func (c *PageCache) unlocker(id string, bl *bookLock) func() {
 	return func() {
-		bl.mu.Unlock()
+		<-bl.ch
 		c.unref(id, bl)
 	}
 }
@@ -363,19 +477,25 @@ func (c *PageCache) extract(ctx context.Context, bookID, key string, archivePath
 	}
 	// Reserve the archive size up front, so concurrent extractions do not
 	// together overrun the budget. The archive size is only an estimate.
-	c.evict(bookID, info.Size())
-	if err := c.writeBook(ctx, bookID, key, archivePath, pages); err != nil {
+	unreserve := c.reserveAndEvict(bookID, info.Size())
+	defer unreserve()
+
+	writtenBytes, err := c.writeBook(ctx, bookID, key, archivePath, pages)
+	if err != nil {
 		return err
 	}
-	c.evict(bookID, 0) // the real size is known now; trim to the budget
+	c.setBookSize(bookID, writtenBytes, time.Now())
+	unreserve()
+	c.evictIfOver(bookID) // the real size is known now; trim to the budget
 	return nil
 }
 
 // writeBook writes every page into a temp dir, then swaps it in for Dir/<bookID>.
-func (c *PageCache) writeBook(ctx context.Context, bookID, key string, archivePath archive.Path, pages []Page) error {
+// It returns the total bytes written into the book directory (pages + key).
+func (c *PageCache) writeBook(ctx context.Context, bookID, key string, archivePath archive.Path, pages []Page) (int64, error) {
 	tmp, err := os.MkdirTemp(c.Dir, bookID+tmpInfix)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	done := false
 	defer func() {
@@ -384,27 +504,27 @@ func (c *PageCache) writeBook(ctx context.Context, bookID, key string, archivePa
 		}
 	}()
 
-	written, err := writePages(ctx, tmp, archivePath, pages, false, 0)
+	written, pageBytes, err := writePages(ctx, tmp, archivePath, pages, false, 0)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, p := range pages {
 		if _, ok := written[p.Entry]; !ok {
-			return fmt.Errorf("media: page %d (%q) not found in archive", p.Number, p.Entry)
+			return 0, fmt.Errorf("media: page %d (%q) not found in archive", p.Number, p.Entry)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(tmp, keyFileName), []byte(key), 0o644); err != nil {
-		return err
+		return 0, err
 	}
 	final := filepath.Join(c.Dir, bookID)
 	if err := os.RemoveAll(final); err != nil {
-		return err
+		return 0, err
 	}
 	if err := os.Rename(tmp, final); err != nil {
-		return err
+		return 0, err
 	}
 	done = true
-	return nil
+	return pageBytes + int64(len(key)), nil
 }
 
 // writePages walks the archive once and writes each page entry to dir/<n>.
@@ -413,9 +533,9 @@ func (c *PageCache) writeBook(ctx context.Context, bookID, key string, archivePa
 // the archive keep the first occurrence. With atomic, each page is written to
 // a temp file that is renamed into place when complete. used is what the book
 // already holds in dir; it counts toward MaxExtractedBook. It returns the
-// entry names that were written, mapped to their page number. It stops with
-// ctx.Err() once ctx ends.
-func writePages(ctx context.Context, dir string, archivePath archive.Path, pages []Page, atomic bool, used int64) (map[string]int, error) {
+// entry names that were written, mapped to their page number, and the number
+// of bytes written in this call. It stops with ctx.Err() once ctx ends.
+func writePages(ctx context.Context, dir string, archivePath archive.Path, pages []Page, atomic bool, used int64) (map[string]int, int64, error) {
 	want := make(map[string]int, len(pages))
 	for _, p := range pages {
 		if _, dup := want[p.Entry]; !dup {
@@ -430,11 +550,12 @@ func writePages(ctx context.Context, dir string, archivePath archive.Path, pages
 	// stop when the timeout or the request ends.
 	a, _, err := archive.OpenPathContext(ctx, archivePath)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer a.Close()
 
 	total := used // bytes the book already has in dir
+	var added int64
 	err = archive.WalkLimited(a, archive.Limit{Ctx: ctx, MaxBytes: MaxDecompressed}, func(e archive.Entry, r io.Reader) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -450,6 +571,7 @@ func writePages(ctx context.Context, dir string, archivePath archive.Path, pages
 		// book is detected without writing much past the limit.
 		n, err := copyPage(dir, num, r, MaxExtractedBook-total+1, atomic)
 		total += n
+		added += n
 		written[e.Name] = num
 		if err != nil {
 			return err
@@ -463,9 +585,9 @@ func writePages(ctx context.Context, dir string, archivePath archive.Path, pages
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, added, err
 	}
-	return written, nil
+	return written, added, nil
 }
 
 // copyPage writes at most limit bytes of r to dir/<num> and returns how many
@@ -505,25 +627,34 @@ func copyPage(dir string, num int, r io.Reader, limit int64, atomic bool) (int64
 	return n, err
 }
 
-// evict removes the least recently used book dirs while the cache, counting
-// reserve bytes for an extraction about to start, is over MaxBytes. It never
-// removes keep, and it skips any book whose lock is held by another request.
-// Temp dirs count toward the total; those older than an hour are removed, and
-// younger ones may belong to an extraction in progress and are left alone.
-// Failures are ignored: eviction is best effort.
-func (c *PageCache) evict(keep string, reserve int64) {
-	entries, err := os.ReadDir(c.Dir)
-	if err != nil {
+// ensureAcct initializes the in-memory accounting map from disk on first use,
+// and reconciles periodically to sweep stale temp dirs and pick up external
+// cache changes.
+func (c *PageCache) ensureAcct() {
+	now := time.Now()
+	c.acctMu.Lock()
+	needScan := !c.acctReady || now.Sub(c.lastReconcile) >= reconcileInterval
+	c.acctMu.Unlock()
+	if !needScan {
 		return
 	}
-	type book struct {
-		name string
-		size int64
-		used time.Time
+
+	entries, err := os.ReadDir(c.Dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			c.acctMu.Lock()
+			if !c.acctReady {
+				c.acct = make(map[string]bookAcct)
+				c.acctReady = true
+				c.lastReconcile = now
+			}
+			c.acctMu.Unlock()
+		}
+		return
 	}
-	var books []book
-	total := reserve
-	now := time.Now()
+
+	scanned := make(map[string]bookAcct, len(entries))
+	var total int64
 	for _, de := range entries {
 		if !de.IsDir() {
 			continue
@@ -532,12 +663,7 @@ func (c *PageCache) evict(keep string, reserve int64) {
 		dir := filepath.Join(c.Dir, name)
 		if strings.Contains(name, tmpInfix) {
 			if info, err := os.Stat(dir); err == nil && now.Sub(info.ModTime()) >= staleTmp {
-				if os.RemoveAll(dir) == nil {
-					continue
-				}
-			}
-			if size, err := dirSize(dir); err == nil {
-				total += size
+				_ = os.RemoveAll(dir)
 			}
 			continue
 		}
@@ -549,17 +675,148 @@ func (c *PageCache) evict(keep string, reserve int64) {
 		if info, err := os.Stat(filepath.Join(dir, keyFileName)); err == nil {
 			used = info.ModTime()
 		}
-		books = append(books, book{name, size, used})
+		var dirMod time.Time
+		if info, err := os.Stat(dir); err == nil {
+			dirMod = info.ModTime()
+		}
+		scanned[name] = bookAcct{size: size, used: used, dirMod: dirMod}
 		total += size
 	}
 
-	sort.Slice(books, func(i, j int) bool { return books[i].used.Before(books[j].used) })
-	for _, b := range books {
-		if total <= c.MaxBytes {
-			break
+	c.acctMu.Lock()
+	c.acct = scanned
+	c.acctTotal = total
+	c.acctReady = true
+	c.lastReconcile = now
+	c.acctMu.Unlock()
+}
+
+func (c *PageCache) touchBook(bookID string, now time.Time) {
+	c.acctMu.Lock()
+	defer c.acctMu.Unlock()
+	if !c.acctReady {
+		return
+	}
+	if b, ok := c.acct[bookID]; ok {
+		b.used = now
+		c.acct[bookID] = b
+	}
+}
+
+func (c *PageCache) setBookSize(bookID string, size int64, now time.Time) {
+	var dirMod time.Time
+	if info, err := os.Stat(filepath.Join(c.Dir, bookID)); err == nil {
+		dirMod = info.ModTime()
+	}
+	c.acctMu.Lock()
+	defer c.acctMu.Unlock()
+	if !c.acctReady {
+		return
+	}
+	if prev, ok := c.acct[bookID]; ok {
+		c.acctTotal -= prev.size
+	}
+	c.acct[bookID] = bookAcct{size: size, used: now, dirMod: dirMod}
+	c.acctTotal += size
+}
+
+func (c *PageCache) addBookSize(bookID string, delta int64, now time.Time) {
+	var dirMod time.Time
+	if info, err := os.Stat(filepath.Join(c.Dir, bookID)); err == nil {
+		dirMod = info.ModTime()
+	}
+	c.acctMu.Lock()
+	defer c.acctMu.Unlock()
+	if !c.acctReady {
+		return
+	}
+	b := c.acct[bookID]
+	b.size += delta
+	b.used = now
+	b.dirMod = dirMod
+	c.acct[bookID] = b
+	c.acctTotal += delta
+}
+
+func (c *PageCache) bookUsedSize(bookID, bookDir string) (int64, error) {
+	var curMod time.Time
+	if info, err := os.Stat(bookDir); err == nil {
+		curMod = info.ModTime()
+	}
+	c.acctMu.Lock()
+	if c.acctReady {
+		if b, ok := c.acct[bookID]; ok && !curMod.IsZero() && curMod.Equal(b.dirMod) {
+			c.acctMu.Unlock()
+			return b.size, nil
 		}
-		if b.name == keep {
+	}
+	c.acctMu.Unlock()
+	sz, err := dirSize(bookDir)
+	if err != nil {
+		return 0, err
+	}
+	c.setBookSize(bookID, sz, time.Now())
+	return sz, nil
+}
+
+// reserveAndEvict reserves bytes for an in-flight fill and evicts oldest books
+// if the tracked total plus reservations exceeds MaxBytes. Callers must call
+// the returned release func (safe to call more than once).
+func (c *PageCache) reserveAndEvict(keep string, reserve int64) func() {
+	c.ensureAcct()
+	if reserve < 0 {
+		reserve = 0
+	}
+	c.acctMu.Lock()
+	c.reserved += reserve
+	c.acctMu.Unlock()
+
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			c.acctMu.Lock()
+			c.reserved -= reserve
+			c.acctMu.Unlock()
+		})
+	}
+	c.evictIfOver(keep)
+	return release
+}
+
+// evictIfOver removes the least recently used book dirs while the tracked
+// cache size plus active reservations exceeds MaxBytes. Under budget it is
+// an O(1) lock check with zero disk I/O and no sorting.
+func (c *PageCache) evictIfOver(keep string) {
+	c.ensureAcct()
+
+	type candidate struct {
+		name string
+		size int64
+		used time.Time
+	}
+
+	c.acctMu.Lock()
+	if c.acctTotal+c.reserved <= c.MaxBytes {
+		c.acctMu.Unlock()
+		return
+	}
+	books := make([]candidate, 0, len(c.acct))
+	for name, b := range c.acct {
+		if name == keep {
 			continue
+		}
+		books = append(books, candidate{name: name, size: b.size, used: b.used})
+	}
+	c.acctMu.Unlock()
+
+	sort.Slice(books, func(i, j int) bool { return books[i].used.Before(books[j].used) })
+
+	for _, b := range books {
+		c.acctMu.Lock()
+		over := c.acctTotal+c.reserved > c.MaxBytes
+		c.acctMu.Unlock()
+		if !over {
+			break
 		}
 		unlock, ok := c.tryLockBook(b.name)
 		if !ok {
@@ -573,7 +830,12 @@ func (c *PageCache) evict(keep string, reserve int64) {
 		if err != nil {
 			continue // e.g. Windows: a file is still open; move on
 		}
-		total -= b.size
+		c.acctMu.Lock()
+		if cur, ok := c.acct[b.name]; ok {
+			c.acctTotal -= cur.size
+			delete(c.acct, b.name)
+		}
+		c.acctMu.Unlock()
 	}
 }
 
