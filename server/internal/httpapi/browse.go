@@ -30,10 +30,35 @@ const (
 
 func (s *server) ListSeries(ctx context.Context, req ListSeriesRequestObject) (ListSeriesResponseObject, error) {
 	p := req.Params
+	var limit, offset *int64
+	if p.Limit != nil {
+		v := int64(min(max(*p.Limit, 1), 1000))
+		limit = &v
+	}
+	if p.Offset != nil {
+		v := int64(max(*p.Offset, 0))
+		offset = &v
+	}
+	out, total, err := s.querySeries(ctx, p, nil, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	return ListSeries200JSONResponse{Body: out, Headers: ListSeries200ResponseHeaders{XTotalCount: &total}}, nil
+}
+
+// querySeries filters, counts, sorts, and pages visible series in SQL.
+// When libraryIDs is non-empty it overrides p.LibraryId (used by Komga's
+// multi-library filter) and is still intersected with libScope.
+func (s *server) querySeries(ctx context.Context, p ListSeriesParams, libraryIDs []string, limit, offset *int64) ([]Series, int, error) {
 	uid := currentUser(ctx).ID
 	var where []string
 	var args []any
-	if p.LibraryId != nil {
+	if len(libraryIDs) > 0 {
+		where = append(where, `s.library_id IN (`+placeholders(len(libraryIDs))+`)`)
+		for _, id := range libraryIDs {
+			args = append(args, id)
+		}
+	} else if p.LibraryId != nil {
 		where, args = append(where, `s.library_id = ?`), append(args, *p.LibraryId)
 	}
 	if p.Search != nil && strings.TrimSpace(*p.Search) != "" {
@@ -111,44 +136,53 @@ func (s *server) ListSeries(ctx context.Context, req ListSeriesRequestObject) (L
 	var total int
 	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM series s WHERE s.deleted_at IS NULL AND `+scope+cond,
 		append(scopeArgs, args...)...).Scan(&total); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	dir := "ASC"
 	if p.Desc != nil && *p.Desc {
 		dir = "DESC"
 	}
+	isTitleSort := true
 	order := `s.title_sort ` + dir
 	if p.Sort != nil {
 		switch *p.Sort {
 		case Updated:
 			order = `s.updated_at ` + dir
+			isTitleSort = false
 		case Created:
 			order = `s.created_at ` + dir
+			isTitleSort = false
 		case BookCount:
 			order = seriesTotalBooks + ` ` + dir
+			isTitleSort = false
 		case ReleaseDate:
 			order = `(SELECT min(b.release_date) FROM books b WHERE b.series_id = s.id AND b.deleted_at IS NULL) ` + dir + ` NULLS LAST`
+			isTitleSort = false
 		}
 	}
-	tail := `ORDER BY ` + order + `, s.title_sort, s.id`
-	if p.Limit != nil {
-		limit := min(max(*p.Limit, 1), 1000)
-		offset := 0
-		if p.Offset != nil {
-			offset = max(*p.Offset, 0)
+	var tail string
+	if isTitleSort {
+		tail = `ORDER BY ` + order + `, s.id ` + dir
+	} else {
+		tail = `ORDER BY ` + order + `, s.title_sort, s.id`
+	}
+	if limit != nil {
+		off := int64(0)
+		if offset != nil && *offset > 0 {
+			off = *offset
 		}
 		tail += ` LIMIT ? OFFSET ?`
-		args = append(args, limit, offset)
-	} else if p.Offset != nil && *p.Offset > 0 {
+		args = append(args, max(*limit, int64(1)), off)
+	} else if offset != nil && *offset > 0 {
 		tail += ` LIMIT -1 OFFSET ?`
-		args = append(args, *p.Offset)
+		args = append(args, *offset)
 	}
 	out, err := s.listSeries(ctx, cond, tail, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return ListSeries200JSONResponse{Body: out, Headers: ListSeries200ResponseHeaders{XTotalCount: &total}}, nil
+	return out, total, nil
 }
 
 // ListGenres lists the distinct genres of the series the caller may see:
