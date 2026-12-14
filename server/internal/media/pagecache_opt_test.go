@@ -138,3 +138,16 @@ func TestPageCacheAccountingTracksSizeAndReleasesReserve(t *testing.T) {
 		t.Fatalf("reserved after completed extract = %d, want 0", res)
 	}
 }
+
+func TestPageCacheOpenWithLoaderRejectsChangedManifest(t *testing.T) {
+	ctx := context.Background()
+	path, pages, _ := bookFixture(t)
+	c := &PageCache{Dir: t.TempDir(), MaxBytes: 1 << 30}
+
+	_, err := c.OpenWithLoader(ctx, "stale1", "v1", "deadbeef00000000", false, archive.PathOf(path), 1, pages[0].Entry, func(context.Context) ([]Page, error) {
+		return pages, nil
+	})
+	if !errors.Is(err, ErrManifestChanged) {
+		t.Fatalf("err = %v, want ErrManifestChanged", err)
+	}
+}

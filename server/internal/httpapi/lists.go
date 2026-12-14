@@ -14,9 +14,9 @@ import (
 // sees every list, empty ones included, with all of its members. Anyone else
 // sees a list only when at least one member is visible to them (a live
 // series or book in a library in their scope), and then only the visible
-// members are listed. collectionMembers and readListMembers are the only
-// places that apply the member filter; collections and readLists build on
-// them.
+// members are listed. collectionMembers/readListMembers (for full payloads)
+// and collectionHeaders/readListHeaders (for OPDS navigation) enforce that
+// rule identically.
 
 // collectionMembers maps each collection id to its visible member series in
 // position order. Collections with no visible member have no entry.

@@ -48,7 +48,9 @@ type PageCache struct {
 
 	// In-memory per-book size and last-use accounting, avoiding full-cache
 	// directory walks on every miss. Reconciled against disk on first use and
-	// periodically thereafter.
+	// periodically thereafter under reconcileMu + per-book permits.
+	// PageCache assumes it is the exclusive writer of Dir.
+	reconcileMu   sync.Mutex
 	acctMu        sync.Mutex
 	acctReady     bool
 	acct          map[string]bookAcct
@@ -119,7 +121,7 @@ func (c *PageCache) OpenWithLoader(
 	defer unlock()
 
 	if drawn {
-		return c.openPage(ctx, bookID, key, archivePath, n, pageEntry, loadPages)
+		return c.openPage(ctx, bookID, key, pagesDigest, archivePath, n, pageEntry, loadPages)
 	}
 
 	bookDir := filepath.Join(c.Dir, bookID)
@@ -136,6 +138,9 @@ func (c *PageCache) OpenWithLoader(
 		pages, err := loadPages(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if PagesHash(pages) != pagesDigest {
+			return nil, ErrManifestChanged
 		}
 		if n > len(pages) {
 			return nil, fmt.Errorf("media: page %d out of range 1..%d", n, len(pages))
@@ -191,7 +196,7 @@ func drawnBook(archivePath archive.Path, pages []Page) bool {
 // book's lock.
 func (c *PageCache) openPage(
 	ctx context.Context,
-	bookID, key string,
+	bookID, key, pagesDigest string,
 	archivePath archive.Path,
 	n int,
 	pageEntry string,
@@ -224,6 +229,9 @@ func (c *PageCache) openPage(
 			pages, err := loadPages(ctx)
 			if err != nil {
 				return nil, err
+			}
+			if PagesHash(pages) != pagesDigest {
+				return nil, ErrManifestChanged
 			}
 			if err := c.extractImages(ctx, bookID, bookDir, archivePath, pages); err != nil {
 				return nil, err
@@ -324,10 +332,13 @@ func (c *PageCache) extractImages(ctx context.Context, bookID, bookDir string, a
 	}
 	_, added, err := writePages(ctx, bookDir, archivePath, missing, true, used)
 	if err != nil {
-		// Some pages may have been atomically renamed before failure; sync size.
+		// Some pages may have been atomically renamed before failure; sync size
+		// and trim after releasing the reservation so partial writes stay in budget.
 		if sz, serr := dirSize(bookDir); serr == nil {
 			c.setBookSize(bookID, sz, time.Now())
 		}
+		unreserve()
+		c.evictIfOver(bookID)
 		return err
 	}
 	c.addBookSize(bookID, added, time.Now())
@@ -629,7 +640,8 @@ func copyPage(dir string, num int, r io.Reader, limit int64, atomic bool) (int64
 
 // ensureAcct initializes the in-memory accounting map from disk on first use,
 // and reconciles periodically to sweep stale temp dirs and pick up external
-// cache changes.
+// cache changes. Scans are serialized by reconcileMu and merge each book only
+// while holding its per-book permit so concurrent fills are never clobbered.
 func (c *PageCache) ensureAcct() {
 	now := time.Now()
 	c.acctMu.Lock()
@@ -639,22 +651,32 @@ func (c *PageCache) ensureAcct() {
 		return
 	}
 
+	c.reconcileMu.Lock()
+	defer c.reconcileMu.Unlock()
+
+	now = time.Now()
+	c.acctMu.Lock()
+	if c.acctReady && now.Sub(c.lastReconcile) < reconcileInterval {
+		c.acctMu.Unlock()
+		return
+	}
+	if c.acct == nil {
+		c.acct = make(map[string]bookAcct)
+	}
+	c.acctMu.Unlock()
+
 	entries, err := os.ReadDir(c.Dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			c.acctMu.Lock()
-			if !c.acctReady {
-				c.acct = make(map[string]bookAcct)
-				c.acctReady = true
-				c.lastReconcile = now
-			}
+			c.acctReady = true
+			c.lastReconcile = now
 			c.acctMu.Unlock()
 		}
 		return
 	}
 
-	scanned := make(map[string]bookAcct, len(entries))
-	var total int64
+	seen := make(map[string]struct{}, len(entries))
 	for _, de := range entries {
 		if !de.IsDir() {
 			continue
@@ -667,27 +689,61 @@ func (c *PageCache) ensureAcct() {
 			}
 			continue
 		}
-		size, err := dirSize(dir)
-		if err != nil {
+		seen[name] = struct{}{}
+		// Only measure books that are currently idle; active holders update
+		// their own accounting upon completion.
+		unlock, ok := c.tryLockBook(name)
+		if !ok {
 			continue
 		}
-		var used time.Time // zero: no key file, so this is evicted first
-		if info, err := os.Stat(filepath.Join(dir, keyFileName)); err == nil {
-			used = info.ModTime()
+		size, serr := dirSize(dir)
+		var used, dirMod time.Time
+		if serr == nil {
+			if info, err := os.Stat(filepath.Join(dir, keyFileName)); err == nil {
+				used = info.ModTime()
+			}
+			if info, err := os.Stat(dir); err == nil {
+				dirMod = info.ModTime()
+			}
+			c.acctMu.Lock()
+			if prev, exists := c.acct[name]; exists {
+				c.acctTotal -= prev.size
+			}
+			c.acct[name] = bookAcct{size: size, used: used, dirMod: dirMod}
+			c.acctTotal += size
+			c.acctMu.Unlock()
 		}
-		var dirMod time.Time
-		if info, err := os.Stat(dir); err == nil {
-			dirMod = info.ModTime()
+		unlock()
+	}
+
+	// Remove tracked entries that disappeared externally, under per-book permits.
+	c.acctMu.Lock()
+	var missing []string
+	for name := range c.acct {
+		if _, ok := seen[name]; !ok {
+			missing = append(missing, name)
 		}
-		scanned[name] = bookAcct{size: size, used: used, dirMod: dirMod}
-		total += size
+	}
+	c.acctMu.Unlock()
+	for _, name := range missing {
+		unlock, ok := c.tryLockBook(name)
+		if !ok {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(c.Dir, name)); errors.Is(err, fs.ErrNotExist) {
+			c.acctMu.Lock()
+			if cur, exists := c.acct[name]; exists {
+				c.acctTotal -= cur.size
+				delete(c.acct, name)
+			}
+			c.acctMu.Unlock()
+		}
+		unlock()
 	}
 
 	c.acctMu.Lock()
-	c.acct = scanned
-	c.acctTotal = total
 	c.acctReady = true
-	c.lastReconcile = now
+	c.lastReconcile = time.Now()
 	c.acctMu.Unlock()
 }
 
@@ -822,20 +878,29 @@ func (c *PageCache) evictIfOver(keep string) {
 		if !ok {
 			continue // in use by another request; try the next oldest
 		}
+		// Re-check budget and candidate freshness while holding the permit so
+		// we never evict a freshly touched/refilled book or drop its accounting.
+		c.acctMu.Lock()
+		cur, exists := c.acct[b.name]
+		stillVictim := exists && c.acctTotal+c.reserved > c.MaxBytes && cur.used.Equal(b.used)
+		c.acctMu.Unlock()
+		if !stillVictim {
+			unlock()
+			continue
+		}
 		// Drop the key first, so a removal that fails part-way cannot leave
 		// a dir that still looks valid.
 		_ = os.Remove(filepath.Join(c.Dir, b.name, keyFileName))
 		err := os.RemoveAll(filepath.Join(c.Dir, b.name))
+		if err == nil {
+			c.acctMu.Lock()
+			if cur, exists := c.acct[b.name]; exists {
+				c.acctTotal -= cur.size
+				delete(c.acct, b.name)
+			}
+			c.acctMu.Unlock()
+		}
 		unlock()
-		if err != nil {
-			continue // e.g. Windows: a file is still open; move on
-		}
-		c.acctMu.Lock()
-		if cur, ok := c.acct[b.name]; ok {
-			c.acctTotal -= cur.size
-			delete(c.acct, b.name)
-		}
-		c.acctMu.Unlock()
 	}
 }
 

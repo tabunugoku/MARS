@@ -49,8 +49,9 @@ var (
 	ErrNoPages        = errors.New("media: no images in archive")
 	ErrTooLarge       = errors.New("media: image or entry over the size limit")
 	ErrCacheTooBig    = errors.New("media: book exceeds the extraction limit")
-	ErrTooManyPixels  = errors.New("media: image has more pixels than the limit")
-	ErrDecodeTooLarge = fmt.Errorf("%w: decoding needs more memory than allowed", ErrTooLarge)
+	ErrTooManyPixels   = errors.New("media: image has more pixels than the limit")
+	ErrDecodeTooLarge  = fmt.Errorf("%w: decoding needs more memory than allowed", ErrTooLarge)
+	ErrManifestChanged = errors.New("media: page manifest changed during open")
 )
 
 // CheckPixels reads an image's header from r and returns its config. When
