@@ -1,17 +1,20 @@
 name: release
 
-# Push a tag like v1.0.0 to publish ghcr.io/<owner>/mars for amd64 and arm64.
+# Push a tag like v1.0.0 to publish ghcr.io/<owner>/mars (amd64 + arm64)
+# and attach the signed Android APK (when keystore secrets are configured).
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -41,3 +44,89 @@ jobs:
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  android-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Android signing secrets
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped signed Android APK release: configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD secrets." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.signing.outputs.enabled == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.signing.outputs.enabled == 'true'
+        with:
+          gradle-version: "8.11.1"
+      - name: Compute versionName and versionCode
+        if: steps.signing.outputs.enabled == 'true'
+        id: ver
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          ver_name="${tag#v}"
+          base="${ver_name%%-*}"
+          IFS='.' read -r major minor patch <<< "$base"
+          major=${major:-0}
+          minor=${minor:-0}
+          patch=${patch:-0}
+          ver_code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))
+          echo "name=${ver_name}" >> "$GITHUB_OUTPUT"
+          echo "code=${ver_code}" >> "$GITHUB_OUTPUT"
+      - name: Decode keystore and build signed release APK
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/mars-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          gradle testDebugUnitTest assembleRelease \
+            -PmarsVersionName="${{ steps.ver.outputs.name }}" \
+            -PmarsVersionCode="${{ steps.ver.outputs.code }}" \
+            --no-daemon --stacktrace
+          out_dir="${RUNNER_TEMP}/release-assets"
+          mkdir -p "$out_dir"
+          apk_name="mars-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "${out_dir}/${apk_name}"
+          (cd "$out_dir" && sha256sum "${apk_name}" > "${apk_name}.sha256")
+      - name: Remove temporary keystore
+        if: always() && steps.signing.outputs.enabled == 'true'
+        run: rm -f "${RUNNER_TEMP}/mars-release.jks"
+      - name: Upload signed APK to GitHub Release
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          out_dir="${RUNNER_TEMP}/release-assets"
+          apk_name="mars-${tag}.apk"
+          # Wait briefly if the GitHub Release is created right after the tag push.
+          for i in $(seq 1 12); do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" "${out_dir}/${apk_name}" "${out_dir}/${apk_name}.sha256" --clobber
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::warning::GitHub Release ${tag} not found after waiting; APK was not attached."
