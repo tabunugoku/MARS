@@ -107,3 +107,25 @@ jobs:
           line="| image size (linux/arm64) | $(( size / 1024 / 1024 )) MiB ($size bytes) |"
           echo "$line"
           echo "$line" >>"$GITHUB_STEP_SUMMARY"
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Unit tests and debug APK
+        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mars-android-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 3

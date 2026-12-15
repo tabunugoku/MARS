@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mirrors web/public/favicon.svg (32x32) centered in the 108dp adaptive-icon safe zone -->
+    <group
+        android:scaleX="2.1"
+        android:scaleY="2.1"
+        android:translateX="20.4"
+        android:translateY="20.4">
+        <!-- Back orbital dots (50% alpha) -->
+        <path android:fillColor="#80F3C9BD" android:pathData="M27.72,11.55 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M5.65,15.82 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M6.94,14.81 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M21.30,9.59 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M22.93,9.53 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M24.38,9.64 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M25.61,9.91 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M26.59,10.32 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#80F3C9BD" android:pathData="M27.30,10.87 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <!-- Mars planet -->
+        <path android:fillColor="#E8542F" android:pathData="M9.00,16.00 a7.0,7.0 0 1,0 14.0,0 a7.0,7.0 0 1,0 -14.0,0" />
+        <!-- Front orbital dots (85% alpha) -->
+        <path android:fillColor="#D9F3C9BD" android:pathData="M27.83,12.34 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M27.65,13.22 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M22.57,18.17 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M20.90,19.09 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M19.10,19.95 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M17.21,20.70 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M15.28,21.34 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M13.35,21.84 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M11.48,22.20 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M9.70,22.41 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M8.07,22.47 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M6.62,22.36 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M5.39,22.09 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <path android:fillColor="#D9F3C9BD" android:pathData="M4.41,21.68 a0.5,0.5 0 1,0 1,0 a0.5,0.5 0 1,0 -1,0" />
+        <!-- Moons -->
+        <path android:fillColor="#F3C9BD" android:pathData="M2.74,18.57 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" />
+        <path android:fillColor="#5DB2F7" android:pathData="M24.36,15.61 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+    </group>
+</vector>

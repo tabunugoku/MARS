@@ -14,6 +14,7 @@ import { toast } from "@yusufceng1z/ding-react";
 import { typeClass } from "@/lib/type-scale";
 import { fontWeights } from "@/lib/font-weight";
 import { resolveTapAction, resolveVolumeKey } from "@/lib/reader-controls";
+import { setNativeReaderState } from "@/lib/native-bridge";
 import { cn } from "@/lib/utils";
 import { BrandAction } from "@/components/media/brand-action";
 import { usePageSwipe } from "./use-page-swipe";
@@ -290,6 +291,10 @@ function ReaderBody({
   const isMobile = profile === "mobile";
   const tapTurn: TapTurn = globalPrefs.tapTurn ?? "right";
   const volumeTurn: VolumeTurn = globalPrefs.volumeTurn ?? "off";
+  useEffect(() => {
+    setNativeReaderState(true, isMobile && volumeTurn !== "off");
+    return () => setNativeReaderState(false, false);
+  }, [isMobile, volumeTurn]);
   // The screen follows the shared cache: a change shows at once, and a
   // refused save rolls back here too, even if another reader made it.
   useEffect(

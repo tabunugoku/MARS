@@ -10,6 +10,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioItem } from "@/components/ui/radio-group";
 import { toast } from "@yusufceng1z/ding-react";
+import { isNativeApp, openNativeServerSettings } from "@/lib/native-bridge";
 
 const m = defineMessages({
   ja: {
@@ -37,6 +38,9 @@ const m = defineMessages({
     nameJa: "日本語",
     nameEn: "English",
     localeBlocked: "名前やパスワードの変更を保存するか取り消してから、言語を保存してください。",
+    nativeApp: "アプリ接続先",
+    nativeAppNote: "接続先の MARS サーバーを変更します。",
+    switchServer: "サーバーを切り替え",
   },
   en: {
     title: "Account",
@@ -64,6 +68,9 @@ const m = defineMessages({
     nameJa: "日本語",
     nameEn: "English",
     localeBlocked: "Save or discard the name and password changes first",
+    nativeApp: "App server",
+    nativeAppNote: "Switch which MARS server this app connects to.",
+    switchServer: "Switch server",
   },
 });
 
@@ -246,6 +253,20 @@ export default function Screen() {
         </section>
 
         <ApiKeys />
+
+        {isNativeApp() && (
+          <section>
+            <SectionTitle>{t("nativeApp")}</SectionTitle>
+            <FieldGroup>
+              <FieldDescription>{t("nativeAppNote")}</FieldDescription>
+              <div>
+                <Button variant="secondary" onClick={openNativeServerSettings}>
+                  {t("switchServer")}
+                </Button>
+              </div>
+            </FieldGroup>
+          </section>
+        )}
       </div>
     </Page>
   );
