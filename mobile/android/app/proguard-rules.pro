@@ -1,4 +1,3 @@
-# Keep @JavascriptInterface methods on MarsJsBridge for R8 release minification.
--keepclassmembers class io.github.tabunugoku.mars.bridge.MarsJsBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
+# ProGuard / R8 rules for MARS Android shell.
+# Native messaging uses androidx.webkit.WebViewCompat.addWebMessageListener
+# rather than @JavascriptInterface reflection.

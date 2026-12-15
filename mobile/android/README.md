@@ -10,7 +10,7 @@ Thin Kotlin + Jetpack Compose + WebView shell for connecting to a running MARS s
 - 3-finger long press anywhere opens the server switcher even on older MARS servers.
 
 ## Build locally
-Requires JDK 17 and Android SDK (API 35):
+Requires JDK 17, Gradle 8.11.1 (matching `gradle/wrapper/gradle-wrapper.properties`), and Android SDK (API 35):
 
 ```bash
 cd mobile/android

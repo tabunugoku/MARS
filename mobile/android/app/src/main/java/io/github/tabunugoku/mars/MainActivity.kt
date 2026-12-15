@@ -33,15 +33,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import io.github.tabunugoku.mars.bridge.MarsJsBridge
+import io.github.tabunugoku.mars.bridge.MarsWebMessageBridge
 import io.github.tabunugoku.mars.data.HealthClient
 import io.github.tabunugoku.mars.data.HealthResult
 import io.github.tabunugoku.mars.data.ServerStore
-import io.github.tabunugoku.mars.data.ServerUrl
 import io.github.tabunugoku.mars.data.StoredServers
 import io.github.tabunugoku.mars.ui.MarsTheme
 import io.github.tabunugoku.mars.ui.MarsWebViewScreen
 import io.github.tabunugoku.mars.ui.ServerSetupScreen
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ServerStore
@@ -51,9 +51,9 @@ class MainActivity : ComponentActivity() {
 
     private var readerActive by mutableStateOf(false)
     private var interceptVolume by mutableStateOf(false)
+    private val consumedVolumeKeys = mutableSetOf<Int>()
 
     private var webView: WebView? = null
-    private var currentWebUrl: String? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
 
     private val fileChooserLauncher = registerForActivityResult(
@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
         callback.onReceiveValue(uris)
     }
 
-    private lateinit var jsBridge: MarsJsBridge
+    private lateinit var webMessageBridge: MarsWebMessageBridge
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,21 +81,16 @@ class MainActivity : ComponentActivity() {
         showSetup = storedState.active == null
         probingStartup = storedState.autoFallback && storedState.profiles.size >= 2
 
-        jsBridge = MarsJsBridge(
-            appVersion = BuildConfig.VERSION_NAME,
-            isSameOriginAllowed = {
-                val expected = storedState.active?.url
-                ServerUrl.isSameOrigin(currentWebUrl ?: webView?.url, expected)
-            },
+        webMessageBridge = MarsWebMessageBridge(
+            expectedServerUrl = { storedState.active?.url },
+            isActiveWebView = { view -> !showSetup && view === webView },
             onReaderStateChanged = { reading, intercept ->
                 readerActive = reading
                 interceptVolume = reading && intercept
                 applyReaderWindowMode(reading)
             },
             onOpenServerSettings = {
-                applyReaderWindowMode(false)
-                readerActive = false
-                interceptVolume = false
+                resetReaderState()
                 showSetup = true
             },
         )
@@ -104,37 +99,47 @@ class MainActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (showSetup && storedState.active != null) {
-                        showSetup = false
-                        return
+                    if (showSetup) {
+                        if (storedState.active != null) {
+                            showSetup = false
+                            return
+                        }
+                    } else {
+                        val view = webView
+                        if (view != null && view.canGoBack()) {
+                            view.goBack()
+                            return
+                        }
                     }
-                    val view = webView
-                    if (view != null && view.canGoBack()) {
-                        view.goBack()
-                        return
+                    try {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    } finally {
+                        // Re-enable so returning from Android 12+ backgrounded task keeps Back working.
+                        isEnabled = true
                     }
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
                 }
             },
         )
 
         setContent {
             MarsTheme {
-                // Optional startup auto-fallback across saved servers (e.g., Home LAN -> Tailscale).
+                // Bounded startup auto-fallback across saved servers (e.g., Home LAN -> Tailscale).
                 LaunchedEffect(Unit) {
                     if (probingStartup) {
-                        val active = storedState.active
-                        val candidates = buildList {
-                            if (active != null) add(active)
-                            addAll(storedState.profiles.filter { it.id != active?.id })
-                        }
-                        for (candidate in candidates) {
-                            if (HealthClient.check(candidate.url, timeoutMs = 2000) is HealthResult.Ok) {
-                                if (candidate.id != storedState.active?.id) {
-                                    storedState = store.activate(candidate.id)
+                        withTimeoutOrNull(4500L) {
+                            val active = storedState.active
+                            val candidates = buildList {
+                                if (active != null) add(active)
+                                addAll(storedState.profiles.filter { it.id != active?.id })
+                            }
+                            for (candidate in candidates) {
+                                if (HealthClient.check(candidate.url, timeoutMs = 1800) is HealthResult.Ok) {
+                                    if (candidate.id != storedState.active?.id) {
+                                        storedState = store.activate(candidate.id)
+                                    }
+                                    break
                                 }
-                                break
                             }
                         }
                         probingStartup = false
@@ -190,13 +195,20 @@ class MainActivity : ComponentActivity() {
                         MarsWebViewScreen(
                             serverUrl = active.url,
                             immersive = readerActive,
-                            jsBridge = jsBridge,
+                            webMessageBridge = webMessageBridge,
                             onWebViewReady = { webView = it },
-                            onCurrentUrlChanged = { url ->
-                                currentWebUrl = url
+                            onWebViewReleased = { released ->
+                                if (webView === released) {
+                                    webView = null
+                                }
+                                cancelPendingFileChooser()
                             },
+                            onResetReaderState = { resetReaderState() },
                             onShowFileChooser = { callback, params ->
-                                pendingFileCallback?.onReceiveValue(null)
+                                // Reject overlapping chooser requests without corrupting the active one.
+                                if (pendingFileCallback != null) {
+                                    return@MarsWebViewScreen false
+                                }
                                 pendingFileCallback = callback
                                 try {
                                     val intent: Intent = params.createIntent()
@@ -205,13 +217,12 @@ class MainActivity : ComponentActivity() {
                                 } catch (_: Exception) {
                                     pendingFileCallback = null
                                     callback.onReceiveValue(null)
-                                    false
+                                    // Callback was already resolved; return true per WebChromeClient contract.
+                                    true
                                 }
                             },
                             onOpenServerSettings = {
-                                applyReaderWindowMode(false)
-                                readerActive = false
-                                interceptVolume = false
+                                resetReaderState()
                                 showSetup = true
                             },
                         )
@@ -222,22 +233,48 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (readerActive && interceptVolume && !showSetup) {
-            val jsKey = when (event.keyCode) {
-                KeyEvent.KEYCODE_VOLUME_DOWN -> "AudioVolumeDown"
-                KeyEvent.KEYCODE_VOLUME_UP -> "AudioVolumeUp"
-                else -> null
-            }
-            if (jsKey != null) {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    val script =
-                        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'$jsKey',bubbles:true,cancelable:true}));"
-                    webView?.evaluateJavascript(script, null)
+        val jsKey = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> "AudioVolumeDown"
+            KeyEvent.KEYCODE_VOLUME_UP -> "AudioVolumeUp"
+            else -> null
+        }
+        if (jsKey != null) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    val view = webView
+                    if (readerActive && interceptVolume && !showSetup && view != null) {
+                        consumedVolumeKeys.add(event.keyCode)
+                        if (event.repeatCount == 0) {
+                            // Dispatch on an Element target (not Window) so reader's closest() check
+                            // and focused-control guards work identically to real key events.
+                            val script =
+                                "(function(){var t=document.activeElement||document.body||document.documentElement;" +
+                                    "if(t){t.dispatchEvent(new KeyboardEvent('keydown',{key:'$jsKey',bubbles:true,cancelable:true}));}})();"
+                            view.evaluateJavascript(script, null)
+                        }
+                        return true
+                    }
                 }
-                return true
+                KeyEvent.ACTION_UP -> {
+                    if (consumedVolumeKeys.remove(event.keyCode)) {
+                        return true
+                    }
+                }
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun resetReaderState() {
+        readerActive = false
+        interceptVolume = false
+        applyReaderWindowMode(false)
+    }
+
+    private fun cancelPendingFileChooser() {
+        val cb = pendingFileCallback
+        pendingFileCallback = null
+        cb?.onReceiveValue(null)
     }
 
     private fun applyReaderWindowMode(reading: Boolean) {
@@ -256,13 +293,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        webView?.onResume()
+    }
+
     override fun onPause() {
-        super.onPause()
+        webView?.onPause()
+        consumedVolumeKeys.clear()
         CookieManager.getInstance().flush()
+        super.onPause()
     }
 
     override fun onStop() {
-        super.onStop()
         CookieManager.getInstance().flush()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        cancelPendingFileChooser()
+        super.onDestroy()
     }
 }

@@ -1,31 +1,35 @@
-interface MarsNativeBridge {
-  setReaderState?: (reading: boolean, interceptVolume: boolean) => void;
-  openServerSettings?: () => void;
-  getAppVersion?: () => string;
+interface MarsNativePort {
+  postMessage: (message: string) => void;
 }
 
 declare global {
   interface Window {
-    MarsNative?: MarsNativeBridge;
+    MarsNative?: Partial<MarsNativePort>;
   }
 }
 
 export function isNativeApp(): boolean {
-  return typeof window !== "undefined" && typeof window.MarsNative === "object" && window.MarsNative !== null;
+  return (
+    typeof window !== "undefined" &&
+    typeof window.MarsNative === "object" &&
+    window.MarsNative !== null &&
+    typeof window.MarsNative.postMessage === "function"
+  );
+}
+
+function sendNativeMessage(payload: Record<string, unknown>): void {
+  if (!isNativeApp()) return;
+  try {
+    window.MarsNative?.postMessage?.(JSON.stringify(payload));
+  } catch {
+    // Ignore bridge failures in non-native environments.
+  }
 }
 
 export function setNativeReaderState(reading: boolean, interceptVolume: boolean): void {
-  try {
-    window.MarsNative?.setReaderState?.(reading, interceptVolume);
-  } catch {
-    // Ignore bridge failures in non-native environments.
-  }
+  sendNativeMessage({ type: "readerState", reading, interceptVolume });
 }
 
 export function openNativeServerSettings(): void {
-  try {
-    window.MarsNative?.openServerSettings?.();
-  } catch {
-    // Ignore bridge failures in non-native environments.
-  }
+  sendNativeMessage({ type: "openServerSettings" });
 }

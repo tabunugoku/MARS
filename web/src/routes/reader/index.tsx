@@ -291,10 +291,6 @@ function ReaderBody({
   const isMobile = profile === "mobile";
   const tapTurn: TapTurn = globalPrefs.tapTurn ?? "right";
   const volumeTurn: VolumeTurn = globalPrefs.volumeTurn ?? "off";
-  useEffect(() => {
-    setNativeReaderState(true, isMobile && volumeTurn !== "off");
-    return () => setNativeReaderState(false, false);
-  }, [isMobile, volumeTurn]);
   // The screen follows the shared cache: a change shows at once, and a
   // refused save rolls back here too, even if another reader made it.
   useEffect(
@@ -327,6 +323,10 @@ function ReaderBody({
   const [fullscreen, setFullscreen] = useState(false);
 
   const webtoon = prefs.direction === "webtoon";
+  useEffect(() => {
+    setNativeReaderState(true, isMobile && volumeTurn !== "off" && !webtoon && panel === "none");
+  }, [isMobile, volumeTurn, webtoon, panel]);
+  useEffect(() => () => setNativeReaderState(false, false), []);
   const pageCount = pages.length;
   // A landscape page in halves on a portrait screen, when this profile asks.
   const portrait = useMatchMedia("(orientation: portrait)");
@@ -422,7 +422,7 @@ function ReaderBody({
       if (k === "m" || k === "M") return setChrome((c) => !c);
       // Page keys yield to focused controls and open panels (radios, slider, buttons keep their own keys).
       if (webtoon || panel !== "none") return;
-      if ((e.target as HTMLElement)?.closest("input,textarea,select,button,a,[role=slider],[role=radio]")) return;
+      if (e.target instanceof Element && e.target.closest("input,textarea,select,button,a,[role=slider],[role=radio]")) return;
       let d: 0 | 1 | -1 = resolveVolumeKey(k, isMobile, volumeTurn);
       if (d === 0) {
         if (k === " " || k === "PageDown") d = 1;

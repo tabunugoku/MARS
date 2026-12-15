@@ -7,10 +7,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val MarsAccent = Color(0xFFE8542F)
+// Darker Mars vermilion (#C84322) ensures >= 4.8:1 contrast with white button labels.
+private val MarsPrimary = Color(0xFFC84322)
 
 private val MarsDarkColors = darkColorScheme(
-    primary = MarsAccent,
+    primary = MarsPrimary,
     onPrimary = Color.White,
     background = Color(0xFF14100E),
     onBackground = Color(0xFFF3ECE8),
@@ -22,7 +23,7 @@ private val MarsDarkColors = darkColorScheme(
 )
 
 private val MarsLightColors = lightColorScheme(
-    primary = MarsAccent,
+    primary = MarsPrimary,
     onPrimary = Color.White,
     background = Color(0xFFFAF7F5),
     onBackground = Color(0xFF1D1512),
