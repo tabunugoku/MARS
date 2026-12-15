@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MARS</string>
+    <string name="setup_title">MARS サーバーに接続</string>
+    <string name="setup_subtitle">稼働中の MARS コンテナの URL を入力してください。</string>
+    <string name="field_name">名前（任意）</string>
+    <string name="field_name_placeholder">自宅 LAN</string>
+    <string name="field_url">サーバー URL</string>
+    <string name="field_url_placeholder">http://192.168.10.128:25600</string>
+    <string name="btn_test_connect">接続テストして開く</string>
+    <string name="btn_testing">接続を確認中…</string>
+    <string name="btn_cancel">キャンセル</string>
+    <string name="saved_servers">保存済みのサーバー</string>
+    <string name="btn_connect">接続</string>
+    <string name="btn_delete">削除</string>
+    <string name="active_badge">接続中</string>
+    <string name="error_invalid_url">http:// または https:// の有効な URL を入力してください。</string>
+    <string name="error_unreachable">MARS サーバーに接続できませんでした（%1$s）。</string>
+    <string name="error_not_mars">応答がありましたが、MARS サーバーの /api/v1/healthz ではありません。</string>
+    <string name="offline_title">サーバーに接続できません</string>
+    <string name="offline_retry">再試行</string>
+    <string name="offline_switch">サーバーを切り替え</string>
+    <string name="connecting">MARS に接続中…</string>
+    <string name="auto_fallback_label">起動時に繋がらない場合、別の保存済みサーバーへ自動切替する</string>
+    <string name="hint_three_finger">ヒント：画面のどこでも 3 本指長押しでサーバー設定を開けます。</string>
+</resources>

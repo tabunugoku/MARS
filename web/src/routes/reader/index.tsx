@@ -14,6 +14,7 @@ import { toast } from "@yusufceng1z/ding-react";
 import { typeClass } from "@/lib/type-scale";
 import { fontWeights } from "@/lib/font-weight";
 import { resolveTapAction, resolveVolumeKey } from "@/lib/reader-controls";
+import { setNativeReaderState } from "@/lib/native-bridge";
 import { cn } from "@/lib/utils";
 import { BrandAction } from "@/components/media/brand-action";
 import { usePageSwipe } from "./use-page-swipe";
@@ -322,6 +323,10 @@ function ReaderBody({
   const [fullscreen, setFullscreen] = useState(false);
 
   const webtoon = prefs.direction === "webtoon";
+  useEffect(() => {
+    setNativeReaderState(true, isMobile && volumeTurn !== "off" && !webtoon && panel === "none");
+  }, [isMobile, volumeTurn, webtoon, panel]);
+  useEffect(() => () => setNativeReaderState(false, false), []);
   const pageCount = pages.length;
   // A landscape page in halves on a portrait screen, when this profile asks.
   const portrait = useMatchMedia("(orientation: portrait)");
@@ -417,7 +422,7 @@ function ReaderBody({
       if (k === "m" || k === "M") return setChrome((c) => !c);
       // Page keys yield to focused controls and open panels (radios, slider, buttons keep their own keys).
       if (webtoon || panel !== "none") return;
-      if ((e.target as HTMLElement)?.closest("input,textarea,select,button,a,[role=slider],[role=radio]")) return;
+      if (e.target instanceof Element && e.target.closest("input,textarea,select,button,a,[role=slider],[role=radio]")) return;
       let d: 0 | 1 | -1 = resolveVolumeKey(k, isMobile, volumeTurn);
       if (d === 0) {
         if (k === " " || k === "PageDown") d = 1;

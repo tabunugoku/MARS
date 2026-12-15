@@ -11,3 +11,11 @@ dist/
 !/server/internal/webui/dist/
 /server/internal/webui/dist/*
 !/server/internal/webui/dist/.gitkeep
+
+# Android app
+/mobile/android/.gradle/
+/mobile/android/.idea/
+/mobile/android/local.properties
+/mobile/android/**/build/
+*.jks
+*.keystore

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MARS</string>
+    <string name="setup_title">Connect to MARS</string>
+    <string name="setup_subtitle">Enter the address of your running MARS server.</string>
+    <string name="field_name">Label (optional)</string>
+    <string name="field_name_placeholder">Home LAN</string>
+    <string name="field_url">Server URL</string>
+    <string name="field_url_placeholder">http://192.168.10.128:25600</string>
+    <string name="btn_test_connect">Test &amp; Connect</string>
+    <string name="btn_testing">Checking server…</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="saved_servers">Saved servers</string>
+    <string name="btn_connect">Connect</string>
+    <string name="btn_delete">Delete</string>
+    <string name="active_badge">Active</string>
+    <string name="error_invalid_url">Enter a valid http:// or https:// server URL.</string>
+    <string name="error_unreachable">Could not reach the MARS server (%1$s).</string>
+    <string name="error_not_mars">Server responded, but /api/v1/healthz did not look like MARS.</string>
+    <string name="offline_title">Unable to connect</string>
+    <string name="offline_retry">Retry</string>
+    <string name="offline_switch">Switch server</string>
+    <string name="connecting">Connecting to MARS…</string>
+    <string name="auto_fallback_label">Auto-switch to another saved server on startup if unreachable</string>
+    <string name="hint_three_finger">Tip: Press and hold with 3 fingers anywhere to open server settings.</string>
+</resources>
