@@ -8,17 +8,22 @@ only adds what the lead session needs.
 
 - Own specs, architecture, diff/screenshot reviews, finding triage, and PRs.
 - Keep small-to-medium single-branch tasks in Antigravity (plan-and-execute
-  or native subagents) instead of spawning extra Orca worker tabs. Use Orca
-  workers (`orca orchestration worker-start`, one branch/worktree per task,
-  disjoint files, omitting `--keep-open` by default) for parallel multi-branch
-  feature work and independent milestone reviews. Reserve Claude Sonnet for
-  design/copy polish (`site/`, public docs) or cross-model review fallback.
-  Never delegate `promo/` video creation to Haiku/Sonnet.
+  or native subagents; `gemini-4-carbon` / `gemini-4-hydrogen` for lightweight
+  lookups) instead of spawning extra Orca worker tabs. Use Orca workers
+  (`orca orchestration worker-start`, one branch/worktree per task, disjoint
+  files, omitting `--keep-open` by default) for parallel multi-branch feature
+  work (Antigravity or `--agent codex` for backend/SQLite) and independent
+  milestone reviews. Until **2027-01-02**, `--agent claude` (`claude-sonnet-5-5`
+  for `site/` / public docs, `claude-haiku-5-5` for scoped tasks) can be used
+  to burn remaining Claude Pro quota; after **2027-01-02**, do not call
+  `--agent claude` — default to `gemini-4-neon` with project skills and use
+  `--agent antigravity --model claude-sonnet-5-5` only for targeted design/copy
+  polish. Never delegate `promo/` video creation to Haiku/Sonnet.
 - Milestone reviews: start a separate read-only Orca worker with a fresh
-  context — prefer `--agent codex` while ChatGPT Plus is active for
-  cross-model coverage; otherwise use `--agent claude --model claude-sonnet-5-5`,
-  or `--agent antigravity --model gemini-4-neon-high` when Claude quota is
-  tight.
+  context — use `--agent codex --model gpt-6.3-astra` as the permanent primary
+  cross-model reviewer. If Codex hits its limit, fall back to a separate
+  fresh-context `--agent antigravity --model gemini-4-neon` (or
+  `claude-sonnet-5-5`).
 - Talk with the user, and write plans, in Japanese.
 
 ## Rules that always hold
