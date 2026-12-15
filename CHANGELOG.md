@@ -7,6 +7,17 @@ All notable changes to MARS are listed here. Versions follow
 
 ## Unreleased
 
+## 1.0.3 — 2026-12-15
+
+Official Android companion app (thin WebView shell) with native reader integration and automated signed APK releases.
+
+### Added
+
+- Thin Android app (`mobile/android/`, `io.github.tabunugoku.mars`) built with Kotlin, Jetpack Compose, and WebView for connecting directly to running MARS servers over LAN HTTP, Tailscale, or HTTPS without requiring HTTPS/PWA setup.
+- Multi-server profile management with `/api/v1/healthz` verification, optional startup auto-fallback across saved servers, persistent cookie sessions, external-link browser handoff, file upload support, and a 3-finger long-press escape hatch to switch servers.
+- Optional origin-scoped `window.MarsNative` web-to-native bridge (`WebViewCompat.addWebMessageListener`) enabling automatic immersive fullscreen, Keep Screen On, and Android hardware volume-button page turns while reading (wired to MARS's existing `Volume buttons` setting), plus a native-only "Switch server" entry in Account settings.
+- Automated signed release APK builds (`mars-vX.Y.Z.apk` + `.sha256`) attached to GitHub Releases on `v*` tags (compatible with sideloading and Obtainium).
+
 ## 1.0.2 — 2026-12-15
 
 Configurable oneshot folders and root-file grouping, desktop sidebar and mobile scrolling fixes, and Wave 2 server and web performance improvements.

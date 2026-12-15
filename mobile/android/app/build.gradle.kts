@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val releaseVersionName = (findProperty("marsVersionName") as String?)?.removePrefix("v") ?: "1.0.2"
-val releaseVersionCode = (findProperty("marsVersionCode") as String?)?.toIntOrNull() ?: 10002
+val releaseVersionName = (findProperty("marsVersionName") as String?)?.removePrefix("v") ?: "1.0.3"
+val releaseVersionCode = (findProperty("marsVersionCode") as String?)?.toIntOrNull() ?: 10003
 
 android {
     namespace = "io.github.tabunugoku.mars"
