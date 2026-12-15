@@ -30,22 +30,28 @@ a `code` and a message in the request's `Accept-Language`, and
 
 ## Working agreement
 
-- **Gemini 4 Neon** (lead session, Antigravity `agy`) owns architecture, design
-  tokens, shared components, the reader's interaction model, screen specs
-  (`docs/dev/screens/`), integration, triage and PRs.
+- **Gemini 4 Neon** (lead session, Antigravity `agy`, `--agent antigravity --model gemini-4-neon`)
+  owns architecture, design tokens, shared components, the reader's interaction
+  model, screen specs (`docs/dev/screens/`), integration, triage and PRs.
 - **Implementation**: routine Go/React/test work runs in Antigravity (the
   lead's plan-and-execute flow or native subagents for single-branch tasks;
-  Orca workers for parallel multi-branch work) to avoid exhausting Claude
-  weekly limits. Every UI task reads `.claude/skills/mars-design/SKILL.md`
+  lighter `gemini-4-carbon` / `gemini-4-hydrogen` for routine exploration;
+  Orca workers for parallel multi-branch work). Heavy parallel backend/SQLite
+  work may also be dispatched to **Codex** (`--agent codex --model gpt-6.3-astra`
+  or `gpt-6.2-sol`). Every UI task reads `.claude/skills/mars-design/SKILL.md`
   first and follows it (also exposed to Antigravity via `.agents/skills.json`).
-  **Claude Sonnet** is used selectively when design or public copy judgement
-  is needed (`site/`, public docs). The promo video (`promo/`) stays with
-  Gemini 4 Neon (no Haiku/Sonnet).
+  Until **2027-01-02** (while Claude Pro remains active), `--agent claude`
+  (`claude-sonnet-5-5` for `site/` / public copy polish, `claude-haiku-5-5` for
+  well-scoped tasks) may be used to consume remaining quota; after
+  **2027-01-02**, retire `--agent claude` and use `gemini-4-neon` plus project
+  skills by default, reserving `--agent antigravity --model claude-sonnet-5-5`
+  for occasional spot use when Claude design/copy judgement is specifically
+  needed. The promo video (`promo/`) stays with Gemini 4 Neon (no Haiku/Sonnet).
 - **Adversarial reviews** at milestones run in a separate read-only Orca
-  worker with a fresh context: **Codex** (`--agent codex`) is the primary
-  cross-model reviewer while active; if unavailable, fall back to **Claude
-  Sonnet** (`--agent claude --model claude-sonnet-5-5`) or a separate
-  fresh-context **Gemini 4 Neon** (`--agent antigravity --model gemini-4-neon-high`).
+  worker with a fresh context: **Codex** (`--agent codex --model gpt-6.3-astra`)
+  is the permanent primary cross-model reviewer. If Codex quota is exhausted,
+  fall back to a separate fresh-context Antigravity worker
+  (`--agent antigravity --model gemini-4-neon` or `claude-sonnet-5-5`).
   The lead triages findings and coordinates fixes.
 
 ## Commands (run in `web/`)
