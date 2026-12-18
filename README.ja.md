@@ -2,6 +2,10 @@
 
 # MARS
 
+[![最新リリース](https://img.shields.io/github/v/release/tabunugoku/MARS)](https://github.com/tabunugoku/MARS/releases/latest)
+[![main の CI](https://img.shields.io/github/actions/workflow/status/tabunugoku/MARS/ci.yml?branch=main&label=CI)](https://github.com/tabunugoku/MARS/actions/workflows/ci.yml?query=branch%3Amain)
+[![ライセンス](https://img.shields.io/github/license/tabunugoku/MARS)](LICENSE)
+
 **MARS: A Reading Server**
 
 *Your manga. Your server. Your universe.*
