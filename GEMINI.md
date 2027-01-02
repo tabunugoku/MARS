@@ -1,29 +1,30 @@
 # MARS — instructions for Gemini sessions
 
-The project instructions live in `CLAUDE.md` (stack, working agreement,
+The project instructions live in `AGENTS.md` (stack, working agreement,
 commands, layout, tools, budgets). Read it first and follow it; this file
 only adds what the lead session needs.
 
-## Lead session (Gemini 4 Neon)
+## Lead session
 
 - Own specs, architecture, diff/screenshot reviews, finding triage, and PRs.
+- Run development across the **Antigravity + Codex** two-agent workflow
+  (`--agent antigravity` and `--agent codex`). Do not call `--agent claude`.
+- **Model selection**: the lead session chooses which model family to assign
+  to each task, and always selects the **latest available generation** for
+  that model family (e.g., if Astra 6.3 and 6.2 are both available, select
+  6.3).
 - Keep small-to-medium single-branch tasks in Antigravity (plan-and-execute
-  or native subagents; `gemini-4-carbon` / `gemini-4-hydrogen` for lightweight
+  or native subagents, using latest-generation lightweight models for routine
   lookups) instead of spawning extra Orca worker tabs. Use Orca workers
   (`orca orchestration worker-start`, one branch/worktree per task, disjoint
   files, omitting `--keep-open` by default) for parallel multi-branch feature
-  work (Antigravity or `--agent codex` for backend/SQLite) and independent
-  milestone reviews. Until **2027-01-02**, `--agent claude` (`claude-sonnet-5-5`
-  for `site/` / public docs, `claude-haiku-5-5` for scoped tasks) can be used
-  to burn remaining Claude Pro quota; after **2027-01-02**, do not call
-  `--agent claude` — default to `gemini-4-neon` with project skills and use
-  `--agent antigravity --model claude-sonnet-5-5` only for targeted design/copy
-  polish. Never delegate `promo/` video creation to Haiku/Sonnet.
-- Milestone reviews: start a separate read-only Orca worker with a fresh
-  context — use `--agent codex --model gpt-6.3-astra` as the permanent primary
-  cross-model reviewer. If Codex hits its limit, fall back to a separate
-  fresh-context `--agent antigravity --model gemini-4-neon` (or
-  `claude-sonnet-5-5`).
+  work (`--agent antigravity` or `--agent codex`) and independent milestone
+  reviews. Keep `promo/` video creation on the Antigravity lead session.
+- Milestone adversarial reviews: start a separate read-only Orca worker with
+  a fresh context — prefer `--agent codex` (latest available generation) as
+  the primary cross-model reviewer. If Codex hits its limit, fall back to a
+  separate fresh-context `--agent antigravity` worker on the latest
+  generation chosen by the lead.
 - Talk with the user, and write plans, in Japanese.
 
 ## Rules that always hold
