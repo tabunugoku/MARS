@@ -1,4 +1,4 @@
-// Checks the built bundle against the JS budget in CLAUDE.md.
+// Checks the built bundle against the JS budget in AGENTS.md.
 // Run after `vite build` (`npm run budget` does both).
 //   initial: the entry chunk plus everything it imports statically, i.e. what
 //            the browser must load before the first screen: ≤ 260 KB gzip.
